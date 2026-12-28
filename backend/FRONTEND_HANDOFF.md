@@ -1,4 +1,6 @@
-﻿# Additive backend contract
+# Additive backend contract
+
+**Authentication required.** See [account integration and upgrade instructions](AUTH_HANDOFF.md) before switching the frontend proxy.
 
 Use backend/openapi.generated.json. The root contract and original health, plan and pages routes remain unchanged. From the repo root in PowerShell run
 
@@ -7,7 +9,7 @@ Use backend/openapi.generated.json. The root contract and original health, plan 
 .venv/Scripts/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8001
 ```
 
-Proxy /api to that port for same-origin requests. Keep this unauthenticated service local. DATABASE_URL defaults to sqlite:///recovery.sqlite3. Extracted text and assessment history persist locally. Use trusted PDFs only.
+Proxy /api to that port for same-origin requests. Keep this development service local. DATABASE_URL defaults to sqlite:///recovery.sqlite3. Extracted text and assessment history persist locally. Use trusted PDFs only.
 
 ## Examples
 

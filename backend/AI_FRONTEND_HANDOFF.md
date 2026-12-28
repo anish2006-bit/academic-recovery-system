@@ -1,4 +1,6 @@
-﻿# Academic assistance API
+# Academic assistance API
+
+**Authentication required.** See [account integration and upgrade instructions](AUTH_HANDOFF.md) before switching the frontend proxy.
 
 The existing routes and component schemas are unchanged. Use openapi.generated.json for complete types. Each request below uses JSON. Course examples use /api/courses/1/ai as the prefix. The two global endpoints use /api/ai.
 
@@ -12,7 +14,7 @@ $env:MINILM_DIR = (Resolve-Path .venv/advanced/minilm).Path
 .venv/advanced/Scripts/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8002
 ```
 
-On another machine create the isolated environment first with `.venv/Scripts/python -m venv .venv/advanced`. The MiniLM directory must contain tokenizer.json and model.onnx from the revision recorded in PROGRESS.md. Omit MINILM_DIR for keyword-only use. The base environment runs without LangGraph, MiniLM or CP-SAT. Proxy /api to the desired server. Keep this unauthenticated API on loopback.
+On another machine create the isolated environment first with `.venv/Scripts/python -m venv .venv/advanced`. The MiniLM directory must contain tokenizer.json and model.onnx from the revision recorded in PROGRESS.md. Choose bm25 for keyword-only use. The base environment runs without LangGraph, MiniLM or CP-SAT. Proxy /api to the desired server. Keep this development API on loopback.
 
 ## Routes
 
@@ -82,7 +84,7 @@ The following paths use /api/courses/{course} as their prefix unless they start 
 - PATCH /api/courses/{course} accepts any subset of those fields. Omitted settings stay unchanged. Send null to clear either setting.
 - DELETE /api/courses/{course} returns 204. Confirm in the UI before calling. It permanently removes associated documents, topics, diagnostics, attempts, mastery, plans and revisions in one transaction.
 - GET /plans?student=s returns newest first. Each item contains plan_id, student, algorithm, status (active, incomplete or completed) and latest (the full Change snapshot). Use latest.after for pending IDs. GET /api/plans/{plan_id}/revisions remains available.
-- GET /api/students returns sorted distinct student identifiers from saved attempts, mastery and plans. These are local identifiers without authentication.
+- GET /api/students returns sorted distinct student identifiers from saved attempts, mastery and plans. These labels are private to the signed-in account.
 
 ### Documents and exam papers
 
@@ -110,3 +112,13 @@ POST /compare?lost_minutes=30 accepts the same JSON as /optimize. Omit algorithm
 The response is keyed by equal, priority, marginal and dp. Each value contains allocation, runtime_ms, constraint_violations, utilization_pct and recovery. Server timing covers the allocator only. Utilization is study minutes divided by available minutes, excluding breaks and revision from the numerator. Recovery is null unless lost_minutes is supplied. It repeats the measurement after losing the start of the window with the initial allocation as the disruption reference. No plan or revision is written. Save only the selected method through /optimize.
 
 See BACKEND_LIMITATIONS.md for outstanding requests.
+
+## Authentication, scanned pages and evidence validation
+
+Follow [AUTH_HANDOFF.md](AUTH_HANDOFF.md) before switching servers. Register or sign in, then attach the bearer token to every course, plan, AI and student request. A 401 requires a new sign-in. Existing profile names remain labels inside the signed-in account.
+
+Add ocr=true to the existing POST /api/pages or POST /api/courses/{course}/documents query string to request local OCR on pages with no text layer. The default is false. Show a local processing message and allow for 503 or 504. Existing document hashes are reused. See [OCR_NOTES.md](OCR_NOTES.md) for page handling and mathematical notation limitations.
+
+Generated items now include quotes in the same order as item.sources. Each quote must match the referenced excerpt after whitespace normalization. Rejecting a malformed response produces invalid_response with no generated items. Display retained sources as plain text and keep quiz and flashcard answers hidden until reveal. A verified excerpt establishes provenance only. It cannot establish factual or mathematical correctness.
+
+For configuration see [PROVIDER_SETUP.md](PROVIDER_SETUP.md). Live provider inference remains untested. The local model download was deferred.

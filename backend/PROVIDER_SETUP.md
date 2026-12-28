@@ -1,0 +1,23 @@
+﻿# Optional generation on Windows
+
+No generator is required for retrieval, cloze exercises or scheduling. Default startup makes no cloud inference calls. The example environment file is a list of placeholders and is not automatically loaded. Set variables in the backend process only.
+
+## Ollama
+
+The [Qwen2.5 1.5B model](https://ollama.com/library/qwen2.5:1.5b) is a 986 MB quantized download, separate from the [Windows Ollama runtime](https://ollama.com/download/windows). Its size makes it a candidate for this i5 laptop. Only 1.18 GiB RAM was free during inspection. Free several GiB before testing and monitor memory use. Assume CPU inference. Mathematical correctness and throughput have not been measured.
+
+After explicit approval and runtime installation, set OLLAMA_NO_CLOUD=1 in the Ollama service environment and restart Ollama for that setting to apply. See [local-only mode](https://docs.ollama.com/faq). Keep the listener on loopback. The first command below downloads the model. Skip it until approved.
+
+```powershell
+ollama pull qwen2.5:1.5b
+$env:AI_PROVIDER = 'ollama'
+$env:OLLAMA_MODEL = 'qwen2.5:1.5b'
+```
+
+Launch the backend from that PowerShell session. After sign-in, GET /api/ai/status?probe=true checks the local model list. Generation requires a matching local model and uses 127.0.0.1:11434. The adapter rejects reported remote models. Test a short course question first. Treat explanations and arithmetic as unverified.
+
+## Gemini
+
+The [Gemini API key guide](https://ai.google.dev/gemini-api/docs/api-key) describes project credentials. Do not enable billing. Confirm free-tier availability separately before using any public prompt. Keep ALLOW_CLOUD unset by default. An authorized public-only test requires AI_PROVIDER=gemini, ALLOW_CLOUD=1, GEMINI_MODEL set to an available model ID, and GEMINI_API_KEY injected through a backend secret manager. Never put a key in frontend variables, shell history, source code or chat.
+
+Only the Python adapter accepts explicitly public prompts with private=False. Course endpoints always mark prompts private and cannot send material to Gemini. No cloud inference was tested. Remove the provider variables and restart the backend to return to extractive mode.
