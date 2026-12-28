@@ -6,10 +6,12 @@ import {
   FileText,
   GitBranch,
   LayoutDashboard,
+  LogOut,
   RefreshCw,
   Scale,
   Sparkles,
   Target,
+  User,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -20,6 +22,9 @@ interface HeaderProps {
   onTabChange: (tab: ActiveTab) => void;
   healthStatus: ApiHealthStatus;
   onRetryHealth: () => void;
+  accountUsername: string | null;
+  sessionExpiresAt: number | null;
+  onLogout: () => void;
   courseCount: number;
   documentCount: number;
   topicCount: number;
@@ -42,10 +47,19 @@ export function Header({
   onTabChange,
   healthStatus,
   onRetryHealth,
+  accountUsername,
+  sessionExpiresAt,
+  onLogout,
   courseCount,
   documentCount,
   topicCount,
 }: HeaderProps) {
+  const expiryLabel = sessionExpiresAt
+    ? new Date(sessionExpiresAt * 1000).toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : null;
   return (
     <header className="sticky top-0 z-30 border-b border-border-subtle bg-canvas/94 backdrop-blur-md">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -84,9 +98,35 @@ export function Header({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onRetryHealth}
+          <div className="flex flex-wrap items-center gap-2">
+            {accountUsername && (
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-2.5 py-1 text-xs text-navy">
+                <User className="h-3.5 w-3.5 text-teal" aria-hidden="true" />
+                <span className="font-mono font-medium">{accountUsername}</span>
+                {expiryLabel && (
+                  <span
+                    className="hidden sm:inline text-[10px] text-slate-meta"
+                    title="Session expiration time (local clock)"
+                  >
+                    exp {expiryLabel}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  aria-label="Log out"
+                  title="Sign out and revoke session"
+                  className="ml-1 inline-flex items-center gap-1 rounded-full bg-subtle px-2 py-0.5 text-[11px] font-medium text-navy-muted hover:bg-crimson-soft hover:text-crimson-text"
+                >
+                  <LogOut className="h-3 w-3" aria-hidden="true" />
+                  <span className="hidden sm:inline">Logout</span>
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={onRetryHealth}
             title={
               healthStatus === 'online'
                 ? 'FastAPI backend is reachable at /api/health. Click to re-check.'
@@ -119,6 +159,7 @@ export function Header({
             </span>
             {healthStatus === 'offline' && <RefreshCw className="h-3 w-3 ml-0.5" aria-hidden="true" />}
           </button>
+          </div>
         </div>
 
         <nav className="flex gap-1 overflow-x-auto pb-2 thin-scroll" aria-label="Workspace views">

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AiTutorView } from './components/AiTutorView';
 import { AlgorithmCompareView } from './components/AlgorithmCompareView';
 import { AlgorithmInfoView } from './components/AlgorithmInfoView';
+import { AuthPanel } from './components/AuthPanel';
 import { CourseContextBar } from './components/CourseContextBar';
 import { CoursePlannerView } from './components/CoursePlannerView';
 import { DashboardView } from './components/DashboardView';
@@ -13,6 +14,7 @@ import { KnowledgeGraphView } from './components/KnowledgeGraphView';
 import { MasteryChart } from './components/MasteryChart';
 import { MasteryView } from './components/MasteryView';
 import { MissedTimeModal } from './components/MissedTimeModal';
+import { PdfReaderView } from './components/PdfReaderView';
 import { PlanComparison } from './components/PlanComparison';
 import { PlanSessions } from './components/PlanSessions';
 import { PrerequisiteMap } from './components/PrerequisiteMap';
@@ -32,8 +34,11 @@ import {
   listCourses,
   listSavedPlans,
   listStudents,
+  logoutAccount,
   patchCourse,
   requestStudyPlan,
+  setAuthToken,
+  setOnUnauthorized,
 } from './lib/api';
 import {
   buildPlanPayload,
@@ -42,12 +47,12 @@ import {
   DEFAULT_AVAILABLE_MINUTES,
   LocalFieldErrors,
 } from './lib/demo';
-import { loadPreferences, savePreferences } from './lib/preferences';
 import { syncOptimizerTopics } from './lib/optimizer';
 import {
   ActiveTab,
   AiAvailability,
   ApiHealthStatus,
+  AuthAccess,
   CoursePatch,
   CourseView,
   DocumentView,
@@ -79,22 +84,26 @@ function formatTimeLabel(date: Date): string {
 }
 
 export default function App() {
-  const initialPrefs = useMemo(() => loadPreferences(), []);
-
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
   const [plannerMode, setPlannerMode] = useState<'course' | 'baseline'>('course');
+  const [publicReaderMode, setPublicReaderMode] = useState(false);
   const [healthStatus, setHealthStatus] = useState<ApiHealthStatus>('checking');
   const [globalError, setGlobalError] = useState<ApiError | null>(null);
   const [aiStatus, setAiStatus] = useState<AiAvailability | null>(null);
 
-  // Course & student context (backed by port 8002 SQLite API)
+  // In-memory account session (token is never stored in localStorage/sessionStorage/URLs)
+  const [accountUsername, setAccountUsername] = useState<string | null>(null);
+  const [sessionExpiresAt, setSessionExpiresAt] = useState<number | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [sessionEpoch, setSessionEpoch] = useState(0);
+
+  // Account-scoped course & student state
   const [courses, setCourses] = useState<CourseView[]>([]);
   const [students, setStudents] = useState<string[]>([]);
-  const [activeCourseId, setActiveCourseId] = useState<number | null>(initialPrefs.activeCourseId);
-  const [studentId, setStudentId] = useState<string>(initialPrefs.studentId);
+  const [activeCourseId, setActiveCourseId] = useState<number | null>(null);
+  const [studentId, setStudentId] = useState<string>('');
   const [isCreatingCourse, setIsCreatingCourse] = useState(false);
 
-  // Active course fetched state
   const [documents, setDocuments] = useState<DocumentView[]>([]);
   const [courseGraph, setCourseGraph] = useState<GraphResponse | null>(null);
   const [masteryProfile, setMasteryProfile] = useState<MasteryProfile | null>(null);
@@ -104,7 +113,7 @@ export default function App() {
   const [optimizerTopics, setOptimizerTopics] = useState<EditableOptimizerTopic[]>([]);
   const [optimizerMinutesRaw, setOptimizerMinutesRaw] = useState('180');
 
-  // Preserved stateless /api/plan baseline workspace
+  // Public stateless /api/plan baseline workspace
   const [availableMinutesRaw, setAvailableMinutesRaw] = useState<string>(
     String(DEFAULT_AVAILABLE_MINUTES),
   );
@@ -120,7 +129,7 @@ export default function App() {
   const [selectedTopic, setSelectedTopic] = useState<string | null>(null);
   const [isMissedTimeOpen, setIsMissedTimeOpen] = useState(false);
 
-  // Preserved in-memory /api/pages reader state
+  // Public stateless /api/pages reader state (in memory only)
   const [pdfPages, setPdfPages] = useState<PdfPage[]>([]);
   const [pdfFileName, setPdfFileName] = useState<string | null>(null);
   const [pdfFileSizeBytes, setPdfFileSizeBytes] = useState<number | null>(null);
@@ -133,24 +142,51 @@ export default function App() {
     [courses, activeCourseId],
   );
 
-  // Persist lightweight UI preferences only (never document text or PDF bytes)
-  useEffect(() => {
-    savePreferences({
-      activeCourseId: activeCourse?.id ?? activeCourseId,
-      studentId,
-      planIdsByCourse: {},
-      examDatesByCourse: {},
-    });
-  }, [activeCourse, activeCourseId, studentId]);
+  const clearAccountState = useCallback((notice?: string) => {
+    setAuthToken(null);
+    setAccountUsername(null);
+    setSessionExpiresAt(null);
+    setCourses([]);
+    setStudents([]);
+    setActiveCourseId(null);
+    setStudentId('');
+    setDocuments([]);
+    setCourseGraph(null);
+    setMasteryProfile(null);
+    setSavedPlans([]);
+    setActiveCoursePlan(null);
+    setPlanRevisions([]);
+    setOptimizerTopics([]);
+    setAiStatus(null);
+    setGlobalError(null);
+    setPdfPages([]);
+    setPdfFileName(null);
+    setPdfFileSizeBytes(null);
+    setSessionEpoch((n) => n + 1);
+    setAuthNotice(notice ?? null);
+  }, []);
 
-  const currentSignature = useMemo(
-    () => serializeInputState(availableMinutesRaw, topics),
-    [availableMinutesRaw, topics],
-  );
-  const isStalePlan =
-    currentSnapshot !== null &&
-    lastSubmittedSignature !== null &&
-    currentSignature !== lastSubmittedSignature;
+  // Register global 401 handler
+  useEffect(() => {
+    setOnUnauthorized(() => {
+      clearAccountState('Your session expired or was revoked. Please sign in again.');
+    });
+    return () => setOnUnauthorized(null);
+  }, [clearAccountState]);
+
+  // Proactively expire the session when expires_at is reached
+  useEffect(() => {
+    if (!sessionExpiresAt) return;
+    const msRemaining = sessionExpiresAt * 1000 - Date.now();
+    if (msRemaining <= 0) {
+      clearAccountState('Your 8-hour session has expired. Please sign in again.');
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      clearAccountState('Your 8-hour session has expired. Please sign in again.');
+    }, Math.min(msRemaining, 2_147_483_647));
+    return () => window.clearTimeout(timer);
+  }, [sessionExpiresAt, clearAccountState]);
 
   const refreshAiStatus = useCallback(async () => {
     try {
@@ -160,6 +196,68 @@ export default function App() {
       setAiStatus(null);
     }
   }, []);
+
+  const checkHealthOnly = useCallback(async (): Promise<boolean> => {
+    setHealthStatus('checking');
+    try {
+      await checkApiHealth();
+      setHealthStatus('online');
+      return true;
+    } catch (err) {
+      setHealthStatus('offline');
+      if (err instanceof ApiError) setGlobalError(err);
+      return false;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (initialBootRef.current) return;
+    initialBootRef.current = true;
+    void checkHealthOnly();
+  }, [checkHealthOnly]);
+
+  const loadAccountOverview = useCallback(async () => {
+    try {
+      const [courseList, studentList] = await Promise.all([listCourses(), listStudents()]);
+      setCourses(courseList);
+      setStudents(studentList);
+      setActiveCourseId((prev) => {
+        if (prev && courseList.some((c) => c.id === prev)) return prev;
+        return courseList[0]?.id ?? null;
+      });
+      void refreshAiStatus();
+    } catch (err) {
+      if (err instanceof ApiError && err.kind !== 'unauthorized') {
+        setGlobalError(err);
+      }
+    }
+  }, [refreshAiStatus]);
+
+  const handleAuthenticated = useCallback(
+    (access: AuthAccess) => {
+      setAuthToken(access.access_token);
+      setAccountUsername(access.username);
+      setSessionExpiresAt(access.expires_at);
+      setStudentId(access.username);
+      setAuthNotice(null);
+      setGlobalError(null);
+      setPublicReaderMode(false);
+      setSessionEpoch((n) => n + 1);
+      setHealthStatus('online');
+      void loadAccountOverview();
+    },
+    [loadAccountOverview],
+  );
+
+  const handleLogout = async () => {
+    try {
+      await logoutAccount();
+    } catch {
+      // Clear local session regardless of network/401 error
+    }
+    clearAccountState('You have signed out and your session was revoked.');
+    setActiveTab('dashboard');
+  };
 
   const loadCourseData = useCallback(async (courseId: number, student: string) => {
     const cleanStudent = student.trim();
@@ -195,47 +293,19 @@ export default function App() {
         setPlanRevisions([]);
       }
     } catch (err) {
-      if (err instanceof ApiError) {
+      if (err instanceof ApiError && err.kind !== 'unauthorized') {
         setGlobalError(err);
         if (err.kind === 'offline') setHealthStatus('offline');
       }
     }
   }, []);
 
-  const runHealthAndBoot = useCallback(async (): Promise<boolean> => {
-    setHealthStatus('checking');
-    setGlobalError(null);
-    try {
-      await checkApiHealth();
-      setHealthStatus('online');
-      const [courseList, studentList] = await Promise.all([listCourses(), listStudents()]);
-      setCourses(courseList);
-      setStudents(studentList);
-      setActiveCourseId((prev) => {
-        if (prev && courseList.some((c) => c.id === prev)) return prev;
-        return courseList[0]?.id ?? null;
-      });
-      void refreshAiStatus();
-      return true;
-    } catch (err) {
-      setHealthStatus('offline');
-      if (err instanceof ApiError) setGlobalError(err);
-      return false;
-    }
-  }, [refreshAiStatus]);
-
   useEffect(() => {
-    if (initialBootRef.current) return;
-    initialBootRef.current = true;
-    void runHealthAndBoot();
-  }, [runHealthAndBoot]);
-
-  useEffect(() => {
-    if (healthStatus !== 'online' || !activeCourse) return;
+    if (!accountUsername || healthStatus !== 'online' || !activeCourse) return;
     void loadCourseData(activeCourse.id, studentId);
-  }, [healthStatus, activeCourse, studentId, loadCourseData]);
+  }, [accountUsername, healthStatus, activeCourse, studentId, loadCourseData]);
 
-  // Keep optimizer topics aligned with the active course graph across Planner and Compare tabs
+  // Keep optimizer topics aligned with course graph across Planner and Compare tabs
   useEffect(() => {
     if (!courseGraph) return;
     setOptimizerTopics((prev) => {
@@ -271,7 +341,7 @@ export default function App() {
       setPlanRevisions([]);
       setOptimizerTopics([]);
     } catch (err) {
-      if (err instanceof ApiError) setGlobalError(err);
+      if (err instanceof ApiError && err.kind !== 'unauthorized') setGlobalError(err);
     } finally {
       setIsCreatingCourse(false);
     }
@@ -283,7 +353,7 @@ export default function App() {
       const updated = await patchCourse(id, patch);
       setCourses((prev) => prev.map((c) => (c.id === id ? updated : c)));
     } catch (err) {
-      if (err instanceof ApiError) setGlobalError(err);
+      if (err instanceof ApiError && err.kind !== 'unauthorized') setGlobalError(err);
     }
   };
 
@@ -306,7 +376,7 @@ export default function App() {
         return next;
       });
     } catch (err) {
-      if (err instanceof ApiError) setGlobalError(err);
+      if (err instanceof ApiError && err.kind !== 'unauthorized') setGlobalError(err);
     }
   };
 
@@ -360,7 +430,16 @@ export default function App() {
     }
   };
 
-  // --- Original stateless baseline /api/plan actions ---
+  // --- Public stateless /api/plan baseline actions ---
+
+  const currentSignature = useMemo(
+    () => serializeInputState(availableMinutesRaw, topics),
+    [availableMinutesRaw, topics],
+  );
+  const isStalePlan =
+    currentSnapshot !== null &&
+    lastSubmittedSignature !== null &&
+    currentSignature !== lastSubmittedSignature;
 
   const executePlanRequest = useCallback(
     async (options: {
@@ -422,6 +501,7 @@ export default function App() {
 
   const handleOpenBaseline = () => {
     setPlannerMode('baseline');
+    setPublicReaderMode(false);
     setActiveTab('planner');
     if (!currentSnapshot && healthStatus === 'online') {
       void executePlanRequest({
@@ -431,6 +511,11 @@ export default function App() {
         preservePrevious: false,
       });
     }
+  };
+
+  const handleOpenPublicReader = () => {
+    setPublicReaderMode(true);
+    setActiveTab('documents');
   };
 
   const handleGeneratePlan = () => {
@@ -521,8 +606,13 @@ export default function App() {
     });
   };
 
+  const isPublicBaselineView = activeTab === 'planner' && plannerMode === 'baseline';
+  const isPublicReaderView = activeTab === 'documents' && publicReaderMode && !accountUsername;
+  const requiresAuth =
+    !accountUsername && activeTab !== 'guide' && !isPublicBaselineView && !isPublicReaderView;
+
   const showContextBar =
-    activeTab !== 'guide' && !(activeTab === 'planner' && plannerMode === 'baseline');
+    Boolean(accountUsername) && activeTab !== 'guide' && !isPublicBaselineView;
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -537,10 +627,18 @@ export default function App() {
         activeTab={activeTab}
         onTabChange={(tab) => {
           setActiveTab(tab);
+          if (tab !== 'documents') setPublicReaderMode(false);
           window.scrollTo?.({ top: 0 });
         }}
         healthStatus={healthStatus}
-        onRetryHealth={() => void runHealthAndBoot()}
+        onRetryHealth={() => {
+          void checkHealthOnly().then((ok) => {
+            if (ok && accountUsername) void loadAccountOverview();
+          });
+        }}
+        accountUsername={accountUsername}
+        sessionExpiresAt={sessionExpiresAt}
+        onLogout={() => void handleLogout()}
         courseCount={courses.length}
         documentCount={documents.length}
         topicCount={courseGraph?.nodes.length ?? 0}
@@ -550,7 +648,11 @@ export default function App() {
         {globalError && (
           <ErrorAlert
             error={globalError}
-            onRetry={() => void runHealthAndBoot()}
+            onRetry={() => {
+              void checkHealthOnly().then((ok) => {
+                if (ok && accountUsername) void loadAccountOverview();
+              });
+            }}
             onDismiss={() => setGlobalError(null)}
           />
         )}
@@ -571,228 +673,282 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'dashboard' && (
-          <DashboardView
-            courses={courses}
-            activeCourse={activeCourse}
-            documents={documents}
-            graph={courseGraph}
-            mastery={masteryProfile}
-            activePlan={activeCoursePlan}
-            savedPlans={savedPlans}
-            availableMinutes={Number(optimizerMinutesRaw) || 0}
-            onSelectCourse={(id) => {
-              setActiveCourseId(id);
-              setOptimizerTopics([]);
-            }}
-            onCreateCourse={handleCreateCourse}
-            onUpdateCourse={handleUpdateCourse}
-            onDeleteCourse={handleDeleteCourse}
-            onOpenSavedPlan={handleOpenSavedPlan}
-            onApplyDailyBudget={(minutes) => {
-              setOptimizerMinutesRaw(String(minutes));
-              setPlannerMode('course');
-              setActiveTab('planner');
-            }}
-            onNavigate={(tab) => {
-              if (tab === 'planner') setPlannerMode('course');
-              setActiveTab(tab);
-              window.scrollTo?.({ top: 0 });
-            }}
+        {requiresAuth ? (
+          <AuthPanel
+            notice={authNotice}
+            onAuthenticated={handleAuthenticated}
+            onOpenPublicDemo={handleOpenBaseline}
+            onOpenLocalReader={handleOpenPublicReader}
           />
-        )}
-
-        {activeTab === 'documents' && (
-          <DocumentLibraryView
-            course={activeCourse}
-            documents={documents}
-            aiStatus={aiStatus}
-            onDocumentsChanged={handleRefreshDocuments}
-            pages={pdfPages}
-            fileName={pdfFileName}
-            fileSizeBytes={pdfFileSizeBytes}
-            existingTopics={topics}
-            onPagesLoaded={(p, name, size) => {
-              setPdfPages(p);
-              setPdfFileName(name);
-              setPdfFileSizeBytes(size);
-            }}
-            onClearDocument={() => {
-              setPdfPages([]);
-              setPdfFileName(null);
-              setPdfFileSizeBytes(null);
-            }}
-            onAddTopicToPlanner={handleAddTopic}
-            onGoToPlanner={handleOpenBaseline}
-          />
-        )}
-
-        {activeTab === 'graph' && (
-          <KnowledgeGraphView
-            course={activeCourse}
-            studentId={studentId}
-            graph={courseGraph}
-            mastery={masteryProfile}
-            onGraphUpdated={(next) => setCourseGraph(next)}
-            onRefreshGraphAndMastery={handleRefreshMasteryAndGraph}
-          />
-        )}
-
-        {activeTab === 'pyq' && <PyqAnalyticsView course={activeCourse} />}
-
-        {activeTab === 'mastery' && (
-          <MasteryView
-            course={activeCourse}
-            studentId={studentId}
-            graph={courseGraph}
-            mastery={masteryProfile}
-            onAssessmentSaved={handleRefreshMasteryAndGraph}
-          />
-        )}
-
-        {activeTab === 'planner' &&
-          (plannerMode === 'course' ? (
-            <CoursePlannerView
-              course={activeCourse}
-              studentId={studentId}
-              graph={courseGraph}
-              mastery={masteryProfile}
-              availableMinutesRaw={optimizerMinutesRaw}
-              onAvailableMinutesChange={setOptimizerMinutesRaw}
-              activePlan={activeCoursePlan}
-              revisions={planRevisions}
-              onPlanStateChange={(p, r) => void handlePlanStateChange(p, r)}
-              optimizerTopics={optimizerTopics}
-              onOptimizerTopicsChange={setOptimizerTopics}
-              onOpenBaseline={handleOpenBaseline}
-            />
-          ) : (
-            <div className="space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-slate-meta">
-                  Stateless baseline planner (<span className="font-mono">POST /api/plan</span>) —
-                  Classical Mechanics sample demo.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setPlannerMode('course')}
-                  className="rounded-lg border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-navy hover:bg-subtle"
-                >
-                  Back to Course Optimizer
-                </button>
-              </div>
-
-              {apiError && (
-                <ErrorAlert
-                  error={apiError}
-                  onRetry={handleGeneratePlan}
-                  onDismiss={() => setApiError(null)}
-                />
-              )}
-
-              <HeroFocus
-                availableMinutesRaw={availableMinutesRaw}
-                availableMinutesError={localErrors.availableMinutes}
-                onAvailableMinutesChange={(val) => {
-                  setAvailableMinutesRaw(val);
-                  if (localErrors.availableMinutes) {
-                    setLocalErrors((prev) => ({ ...prev, availableMinutes: undefined }));
-                  }
+        ) : (
+          <>
+            {activeTab === 'dashboard' && (
+              <DashboardView
+                courses={courses}
+                activeCourse={activeCourse}
+                documents={documents}
+                graph={courseGraph}
+                mastery={masteryProfile}
+                activePlan={activeCoursePlan}
+                savedPlans={savedPlans}
+                availableMinutes={Number(optimizerMinutesRaw) || 0}
+                onSelectCourse={(id) => {
+                  setActiveCourseId(id);
+                  setOptimizerTopics([]);
                 }}
-                currentSnapshot={currentSnapshot}
-                activePlan={currentSnapshot?.plan ?? null}
-                isStalePlan={isStalePlan}
-                isLoading={isPlanning}
-                healthStatus={healthStatus}
-                onGeneratePlan={handleGeneratePlan}
-                onOpenMissedTime={() => setIsMissedTimeOpen(true)}
-                onSelectTopic={(name) => setSelectedTopic((prev) => (prev === name ? null : name))}
+                onCreateCourse={handleCreateCourse}
+                onUpdateCourse={handleUpdateCourse}
+                onDeleteCourse={handleDeleteCourse}
+                onOpenSavedPlan={handleOpenSavedPlan}
+                onApplyDailyBudget={(minutes) => {
+                  setOptimizerMinutesRaw(String(minutes));
+                  setPlannerMode('course');
+                  setActiveTab('planner');
+                }}
+                onNavigate={(tab) => {
+                  if (tab === 'planner') setPlannerMode('course');
+                  setActiveTab(tab);
+                  window.scrollTo?.({ top: 0 });
+                }}
               />
+            )}
 
-              {showComparison && previousSnapshot && currentSnapshot && (
-                <PlanComparison
-                  previous={previousSnapshot}
-                  current={currentSnapshot}
-                  onDismiss={() => setShowComparison(false)}
-                />
-              )}
-
-              {currentSnapshot && (
-                <StudyTimeline
-                  plan={currentSnapshot.plan}
-                  availableMinutes={currentSnapshot.availableMinutes}
-                  topicOrder={currentSnapshot.requestTopics.map((t) => t.name)}
-                  selectedTopic={selectedTopic}
-                  onSelectTopic={setSelectedTopic}
-                />
-              )}
-
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-                <div className="lg:col-span-5">
-                  <MasteryChart
-                    topics={topics}
-                    plan={currentSnapshot?.plan ?? null}
-                    selectedTopic={selectedTopic}
-                    onSelectTopic={setSelectedTopic}
+            {activeTab === 'documents' &&
+              (isPublicReaderView ? (
+                <div className="space-y-4">
+                  <div className="flex justify-between items-center text-xs text-slate-meta">
+                    <span>Public stateless PDF extractor (<span className="font-mono">POST /api/pages</span>)</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPublicReaderMode(false);
+                        setActiveTab('dashboard');
+                      }}
+                      className="rounded-lg border border-border-strong bg-surface px-3 py-1 font-medium text-navy"
+                    >
+                      Sign In for Course Library
+                    </button>
+                  </div>
+                  <PdfReaderView
+                    pages={pdfPages}
+                    fileName={pdfFileName}
+                    fileSizeBytes={pdfFileSizeBytes}
+                    existingTopics={topics}
+                    onPagesLoaded={(p, name, size) => {
+                      setPdfPages(p);
+                      setPdfFileName(name);
+                      setPdfFileSizeBytes(size);
+                    }}
+                    onClearDocument={() => {
+                      setPdfPages([]);
+                      setPdfFileName(null);
+                      setPdfFileSizeBytes(null);
+                    }}
+                    onAddTopicToPlanner={handleAddTopic}
+                    onGoToPlanner={handleOpenBaseline}
                   />
                 </div>
-                <div className="lg:col-span-7">
-                  <PrerequisiteMap
+              ) : (
+                <DocumentLibraryView
+                  key={sessionEpoch}
+                  course={activeCourse}
+                  documents={documents}
+                  aiStatus={aiStatus}
+                  onDocumentsChanged={handleRefreshDocuments}
+                  pages={pdfPages}
+                  fileName={pdfFileName}
+                  fileSizeBytes={pdfFileSizeBytes}
+                  existingTopics={topics}
+                  onPagesLoaded={(p, name, size) => {
+                    setPdfPages(p);
+                    setPdfFileName(name);
+                    setPdfFileSizeBytes(size);
+                  }}
+                  onClearDocument={() => {
+                    setPdfPages([]);
+                    setPdfFileName(null);
+                    setPdfFileSizeBytes(null);
+                  }}
+                  onAddTopicToPlanner={handleAddTopic}
+                  onGoToPlanner={handleOpenBaseline}
+                />
+              ))}
+
+            {activeTab === 'graph' && (
+              <KnowledgeGraphView
+                course={activeCourse}
+                studentId={studentId}
+                graph={courseGraph}
+                mastery={masteryProfile}
+                onGraphUpdated={(next) => setCourseGraph(next)}
+                onRefreshGraphAndMastery={handleRefreshMasteryAndGraph}
+              />
+            )}
+
+            {activeTab === 'pyq' && <PyqAnalyticsView course={activeCourse} />}
+
+            {activeTab === 'mastery' && (
+              <MasteryView
+                key={sessionEpoch}
+                course={activeCourse}
+                studentId={studentId}
+                graph={courseGraph}
+                mastery={masteryProfile}
+                onAssessmentSaved={handleRefreshMasteryAndGraph}
+              />
+            )}
+
+            {activeTab === 'planner' &&
+              (plannerMode === 'course' ? (
+                <CoursePlannerView
+                  course={activeCourse}
+                  studentId={studentId}
+                  graph={courseGraph}
+                  mastery={masteryProfile}
+                  availableMinutesRaw={optimizerMinutesRaw}
+                  onAvailableMinutesChange={setOptimizerMinutesRaw}
+                  activePlan={activeCoursePlan}
+                  revisions={planRevisions}
+                  onPlanStateChange={(p, r) => void handlePlanStateChange(p, r)}
+                  optimizerTopics={optimizerTopics}
+                  onOptimizerTopicsChange={setOptimizerTopics}
+                  onOpenBaseline={handleOpenBaseline}
+                />
+              ) : (
+                <div className="space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-slate-meta">
+                      Public stateless baseline planner (<span className="font-mono">POST /api/plan</span>) —
+                      Classical Mechanics sample demo.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPlannerMode('course');
+                        if (!accountUsername) setActiveTab('dashboard');
+                      }}
+                      className="rounded-lg border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-navy hover:bg-subtle"
+                    >
+                      {accountUsername ? 'Back to Course Optimizer' : 'Sign In for Courses'}
+                    </button>
+                  </div>
+
+                  {apiError && (
+                    <ErrorAlert
+                      error={apiError}
+                      onRetry={handleGeneratePlan}
+                      onDismiss={() => setApiError(null)}
+                    />
+                  )}
+
+                  <HeroFocus
+                    availableMinutesRaw={availableMinutesRaw}
+                    availableMinutesError={localErrors.availableMinutes}
+                    onAvailableMinutesChange={(val) => {
+                      setAvailableMinutesRaw(val);
+                      if (localErrors.availableMinutes) {
+                        setLocalErrors((prev) => ({ ...prev, availableMinutes: undefined }));
+                      }
+                    }}
+                    currentSnapshot={currentSnapshot}
+                    activePlan={currentSnapshot?.plan ?? null}
+                    isStalePlan={isStalePlan}
+                    isLoading={isPlanning}
+                    healthStatus={healthStatus}
+                    onGeneratePlan={handleGeneratePlan}
+                    onOpenMissedTime={() => setIsMissedTimeOpen(true)}
+                    onSelectTopic={(name) =>
+                      setSelectedTopic((prev) => (prev === name ? null : name))
+                    }
+                  />
+
+                  {showComparison && previousSnapshot && currentSnapshot && (
+                    <PlanComparison
+                      previous={previousSnapshot}
+                      current={currentSnapshot}
+                      onDismiss={() => setShowComparison(false)}
+                    />
+                  )}
+
+                  {currentSnapshot && (
+                    <StudyTimeline
+                      plan={currentSnapshot.plan}
+                      availableMinutes={currentSnapshot.availableMinutes}
+                      topicOrder={currentSnapshot.requestTopics.map((t) => t.name)}
+                      selectedTopic={selectedTopic}
+                      onSelectTopic={setSelectedTopic}
+                    />
+                  )}
+
+                  <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                    <div className="lg:col-span-5">
+                      <MasteryChart
+                        topics={topics}
+                        plan={currentSnapshot?.plan ?? null}
+                        selectedTopic={selectedTopic}
+                        onSelectTopic={setSelectedTopic}
+                      />
+                    </div>
+                    <div className="lg:col-span-7">
+                      <PrerequisiteMap
+                        topics={topics}
+                        plan={currentSnapshot?.plan ?? null}
+                        selectedTopic={selectedTopic}
+                        onSelectTopic={setSelectedTopic}
+                      />
+                    </div>
+                  </div>
+
+                  {currentSnapshot && (
+                    <PlanSessions
+                      plan={currentSnapshot.plan}
+                      requestTopics={currentSnapshot.requestTopics}
+                      selectedTopic={selectedTopic}
+                      onSelectTopic={setSelectedTopic}
+                    />
+                  )}
+
+                  <TopicEditor
                     topics={topics}
-                    plan={currentSnapshot?.plan ?? null}
+                    isDemoData={isDemoData}
+                    localErrors={localErrors}
                     selectedTopic={selectedTopic}
                     onSelectTopic={setSelectedTopic}
+                    onUpdateTopic={handleUpdateTopic}
+                    onRemoveTopic={handleRemoveTopic}
+                    onAddTopic={handleAddTopic}
+                    onResetDemo={handleResetDemo}
                   />
                 </div>
-              </div>
+              ))}
 
-              {currentSnapshot && (
-                <PlanSessions
-                  plan={currentSnapshot.plan}
-                  requestTopics={currentSnapshot.requestTopics}
-                  selectedTopic={selectedTopic}
-                  onSelectTopic={setSelectedTopic}
-                />
-              )}
-
-              <TopicEditor
-                topics={topics}
-                isDemoData={isDemoData}
-                localErrors={localErrors}
-                selectedTopic={selectedTopic}
-                onSelectTopic={setSelectedTopic}
-                onUpdateTopic={handleUpdateTopic}
-                onRemoveTopic={handleRemoveTopic}
-                onAddTopic={handleAddTopic}
-                onResetDemo={handleResetDemo}
+            {activeTab === 'compare' && (
+              <AlgorithmCompareView
+                course={activeCourse}
+                studentId={studentId}
+                availableMinutesRaw={optimizerMinutesRaw}
+                optimizerTopics={optimizerTopics}
+                onPlanSaved={async (change) => {
+                  const revs = await fetchPlanRevisions(change.plan_id);
+                  await handlePlanStateChange(change, revs);
+                }}
               />
-            </div>
-          ))}
+            )}
 
-        {activeTab === 'compare' && (
-          <AlgorithmCompareView
-            course={activeCourse}
-            studentId={studentId}
-            availableMinutesRaw={optimizerMinutesRaw}
-            optimizerTopics={optimizerTopics}
-            onPlanSaved={async (change) => {
-              const revs = await fetchPlanRevisions(change.plan_id);
-              await handlePlanStateChange(change, revs);
-            }}
-          />
+            {activeTab === 'tutor' && (
+              <AiTutorView
+                key={sessionEpoch}
+                course={activeCourse}
+                studentId={studentId}
+                graph={courseGraph}
+                aiStatus={aiStatus}
+                onRefreshAiStatus={refreshAiStatus}
+              />
+            )}
+
+            {activeTab === 'guide' && <AlgorithmInfoView />}
+          </>
         )}
-
-        {activeTab === 'tutor' && (
-          <AiTutorView
-            course={activeCourse}
-            studentId={studentId}
-            graph={courseGraph}
-            aiStatus={aiStatus}
-            onRefreshAiStatus={refreshAiStatus}
-          />
-        )}
-
-        {activeTab === 'guide' && <AlgorithmInfoView />}
       </main>
 
       <footer className="border-t border-border-subtle bg-canvas/80 py-4">

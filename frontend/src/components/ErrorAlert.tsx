@@ -18,17 +18,23 @@ export function ErrorAlert({ error, title, onRetry, onDismiss }: ErrorAlertProps
     title ||
     (isOffline
       ? 'Backend API is Offline'
-      : isApiError && error.kind === 'validation'
-        ? 'Request Validation Error (HTTP 422)'
-        : isApiError && error.kind === 'conflict'
-          ? 'Schedule State Conflict (HTTP 409)'
-          : isApiError && error.kind === 'unavailable'
-            ? 'Optional Service Unavailable (HTTP 503)'
-            : isApiError && error.kind === 'not_found'
-              ? 'Resource Not Found (HTTP 404)'
-              : isApiError && error.kind === 'payload'
-                ? 'File Too Large (HTTP 413)'
-                : 'Unable to Complete Request');
+      : isApiError && error.kind === 'unauthorized'
+        ? 'Sign In Required (HTTP 401)'
+        : isApiError && error.kind === 'rate_limited'
+          ? 'Too Many Attempts (HTTP 429)'
+          : isApiError && error.kind === 'timeout'
+            ? 'Local Processing Timed Out (HTTP 504)'
+            : isApiError && error.kind === 'validation'
+              ? 'Request Validation Error (HTTP 422)'
+              : isApiError && error.kind === 'conflict'
+                ? 'Schedule State Conflict (HTTP 409)'
+                : isApiError && error.kind === 'unavailable'
+                  ? 'Optional Service Unavailable (HTTP 503)'
+                  : isApiError && error.kind === 'not_found'
+                    ? 'Resource Not Found (HTTP 404)'
+                    : isApiError && error.kind === 'payload'
+                      ? 'File Too Large (HTTP 413)'
+                      : 'Unable to Complete Request');
 
   const message = isApiError ? error.message : error;
   const actionHint = isApiError ? error.actionHint : 'Review the message below and try again.';

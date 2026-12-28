@@ -10,6 +10,9 @@ import {
   AiWorkflowAction,
   AiWorkflowOutcome,
   AssessmentInput,
+  AuthAccess,
+  AuthCredentials,
+  AuthIdentity,
   ComparisonResult,
   CourseInput,
   CoursePatch,
@@ -45,7 +48,17 @@ import {
 
 export class ApiError extends Error {
   status: number | null;
-  kind: 'validation' | 'offline' | 'payload' | 'conflict' | 'not_found' | 'unavailable' | 'server';
+  kind:
+    | 'validation'
+    | 'offline'
+    | 'payload'
+    | 'conflict'
+    | 'not_found'
+    | 'unauthorized'
+    | 'rate_limited'
+    | 'unavailable'
+    | 'timeout'
+    | 'server';
   actionHint: string;
   details: string[];
   rawBody?: unknown;
@@ -66,6 +79,32 @@ export class ApiError extends Error {
     this.details = options.details ?? [];
     this.rawBody = options.rawBody;
   }
+}
+
+// --- In-memory bearer token state (never persisted to storage or URLs) ---
+
+let currentAccessToken: string | null = null;
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setAuthToken(token: string | null): void {
+  currentAccessToken = token;
+}
+
+export function getAuthToken(): string | null {
+  return currentAccessToken;
+}
+
+export function setOnUnauthorized(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+function buildAuthHeaders(includeAuth: boolean, headers?: HeadersInit): Headers {
+  const merged = new Headers(headers);
+  if (!merged.has('Accept')) merged.set('Accept', 'application/json');
+  if (includeAuth && currentAccessToken) {
+    merged.set('Authorization', `Bearer ${currentAccessToken}`);
+  }
+  return merged;
 }
 
 function formatLocation(loc: (string | number)[], topics?: Pick<TopicRequest, 'name'>[]): string {
@@ -128,7 +167,49 @@ async function parseErrorResponse(
     // Fall back to status text below
   }
 
-  if (response.status === 502 || response.status === 504) {
+  if (response.status === 401) {
+    const detail =
+      body && typeof body === 'object' && 'detail' in body && typeof (body as { detail: unknown }).detail === 'string'
+        ? (body as { detail: string }).detail
+        : 'Login required';
+    return new ApiError({
+      message: detail,
+      status: 401,
+      kind: 'unauthorized',
+      actionHint: 'Sign in with your account credentials to continue.',
+      rawBody: body,
+    });
+  }
+
+  if (response.status === 429) {
+    const retryAfter = response.headers.get('retry-after');
+    return new ApiError({
+      message: 'Too many authentication attempts.',
+      status: 429,
+      kind: 'rate_limited',
+      actionHint: retryAfter
+        ? `Wait ${retryAfter} seconds before trying again.`
+        : 'Wait a minute before trying again.',
+      rawBody: body,
+    });
+  }
+
+  if (response.status === 504) {
+    const detail =
+      body && typeof body === 'object' && 'detail' in body && typeof (body as { detail: unknown }).detail === 'string'
+        ? (body as { detail: string }).detail
+        : 'Request timed out waiting for local processing.';
+    return new ApiError({
+      message: detail,
+      status: 504,
+      kind: 'timeout',
+      actionHint:
+        'Local OCR times out after 90 seconds, or the backend proxy timed out. Retry with fewer pages or OCR disabled.',
+      rawBody: body ?? textFallback,
+    });
+  }
+
+  if (response.status === 502) {
     return new ApiError({
       message: 'Backend API is unreachable through the local /api proxy.',
       status: response.status,
@@ -273,18 +354,20 @@ function toOfflineError(err: unknown): ApiError {
 async function fetchJson<T>(
   url: string,
   init: RequestInit = {},
-  topics?: Pick<TopicRequest, 'name'>[],
+  options: { topics?: Pick<TopicRequest, 'name'>[]; auth?: boolean } = {},
 ): Promise<T> {
+  const includeAuth = options.auth !== false;
   try {
     const response = await fetch(url, {
       ...init,
-      headers: {
-        Accept: 'application/json',
-        ...(init.headers ?? {}),
-      },
+      headers: buildAuthHeaders(includeAuth, init.headers),
     });
     if (!response.ok) {
-      throw await parseErrorResponse(response, topics);
+      const err = await parseErrorResponse(response, options.topics);
+      if (response.status === 401 && includeAuth && unauthorizedHandler) {
+        unauthorizedHandler();
+      }
+      throw err;
     }
     return (await response.json()) as T;
   } catch (err) {
@@ -295,14 +378,22 @@ async function fetchJson<T>(
   }
 }
 
-async function fetchVoid(url: string, init: RequestInit = {}): Promise<void> {
+async function fetchVoid(
+  url: string,
+  init: RequestInit = {},
+  includeAuth = true,
+): Promise<void> {
   try {
     const response = await fetch(url, {
       ...init,
-      headers: { Accept: 'application/json', ...(init.headers ?? {}) },
+      headers: buildAuthHeaders(includeAuth, init.headers),
     });
     if (!response.ok) {
-      throw await parseErrorResponse(response);
+      const err = await parseErrorResponse(response);
+      if (response.status === 401 && includeAuth && unauthorizedHandler) {
+        unauthorizedHandler();
+      }
+      throw err;
     }
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
@@ -312,10 +403,52 @@ async function fetchVoid(url: string, init: RequestInit = {}): Promise<void> {
   }
 }
 
-// --- Original stateless endpoints ---
+// --- Authentication ---
+
+export async function registerAccount(
+  credentials: AuthCredentials,
+  signal?: AbortSignal,
+): Promise<AuthAccess> {
+  return fetchJson<AuthAccess>(
+    '/api/auth/register',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(credentials),
+      signal,
+    },
+    { auth: false },
+  );
+}
+
+export async function loginAccount(
+  credentials: AuthCredentials,
+  signal?: AbortSignal,
+): Promise<AuthAccess> {
+  return fetchJson<AuthAccess>(
+    '/api/auth/login',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(credentials),
+      signal,
+    },
+    { auth: false },
+  );
+}
+
+export async function fetchCurrentAccount(signal?: AbortSignal): Promise<AuthIdentity> {
+  return fetchJson<AuthIdentity>('/api/auth/me', { method: 'GET', signal });
+}
+
+export async function logoutAccount(signal?: AbortSignal): Promise<void> {
+  return fetchVoid('/api/auth/logout', { method: 'POST', signal }, true);
+}
+
+// --- Original stateless public endpoints ---
 
 export async function checkApiHealth(signal?: AbortSignal): Promise<HealthResponse> {
-  return fetchJson<HealthResponse>('/api/health', { method: 'GET', signal });
+  return fetchJson<HealthResponse>('/api/health', { method: 'GET', signal }, { auth: false });
 }
 
 export async function requestStudyPlan(
@@ -330,22 +463,27 @@ export async function requestStudyPlan(
       body: JSON.stringify(payload),
       signal,
     },
-    payload.topics,
+    { topics: payload.topics, auth: false },
   );
 }
 
 export async function extractPdfPages(
   fileBytes: ArrayBuffer | Uint8Array,
-  signal?: AbortSignal,
+  options: { ocr?: boolean; signal?: AbortSignal } = {},
 ): Promise<PdfPage[]> {
   const bodyBytes =
     fileBytes instanceof Uint8Array ? fileBytes.slice().buffer : fileBytes.slice(0);
-  return fetchJson<PdfPage[]>('/api/pages', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/pdf' },
-    body: bodyBytes,
-    signal,
-  });
+  const suffix = options.ocr ? '?ocr=true' : '';
+  return fetchJson<PdfPage[]>(
+    `/api/pages${suffix}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/pdf' },
+      body: bodyBytes,
+      signal: options.signal,
+    },
+    { auth: false },
+  );
 }
 
 // --- Courses & Students ---
@@ -404,6 +542,7 @@ export interface UploadDocumentOptions {
   year?: number | null;
   size?: number;
   overlap?: number;
+  ocr?: boolean;
 }
 
 export async function uploadCourseDocument(
@@ -417,6 +556,7 @@ export async function uploadCourseDocument(
   if (options.year !== undefined && options.year !== null) params.set('year', String(options.year));
   if (options.size !== undefined) params.set('size', String(options.size));
   if (options.overlap !== undefined) params.set('overlap', String(options.overlap));
+  if (options.ocr) params.set('ocr', 'true');
 
   const bodyBytes =
     fileBytes instanceof Uint8Array ? fileBytes.slice().buffer : fileBytes.slice(0);
@@ -661,7 +801,7 @@ export async function optimizeCoursePlan(
       body: JSON.stringify(payload),
       signal,
     },
-    payload.topics,
+    { topics: payload.topics },
   );
 }
 
@@ -684,7 +824,7 @@ export async function compareCoursePlans(
       body: JSON.stringify(payload),
       signal,
     },
-    payload.topics,
+    { topics: payload.topics },
   );
 }
 
@@ -733,7 +873,7 @@ export async function solveStudyProblem(
       body: JSON.stringify(problem),
       signal,
     },
-    problem.topics,
+    { topics: problem.topics },
   );
 }
 

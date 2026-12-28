@@ -45,8 +45,21 @@ export interface FastApiValidationErrorItem {
   ctx?: Record<string, unknown>;
 }
 
-export interface HttpValidationError {
-  detail: FastApiValidationErrorItem[] | string | Record<string, unknown>;
+// --- Authentication ---
+
+export interface AuthCredentials {
+  username: string;
+  password: string;
+}
+
+export interface AuthIdentity {
+  username: string;
+}
+
+export interface AuthAccess extends AuthIdentity {
+  access_token: string;
+  token_type: string;
+  expires_at: number;
 }
 
 // --- Courses ---
@@ -375,9 +388,14 @@ export interface AiAskRequest extends AiSearchQuery {
   context_chars?: number;
 }
 
+export interface HttpValidationError {
+  detail: FastApiValidationErrorItem[] | string | Record<string, unknown>;
+}
+
 export interface AiAnswerItem {
   content: string;
   answer?: string | null;
+  quotes?: string[];
   sources: number[];
 }
 
