@@ -1,10 +1,14 @@
 import {
   Activity,
+  BarChart2,
   BookOpen,
   CalendarClock,
   FileText,
+  GitBranch,
+  LayoutDashboard,
   RefreshCw,
-  RotateCcw,
+  Scale,
+  Target,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -15,15 +19,20 @@ interface HeaderProps {
   onTabChange: (tab: ActiveTab) => void;
   healthStatus: ApiHealthStatus;
   onRetryHealth: () => void;
-  onResetDemo: () => void;
+  courseCount: number;
+  documentCount: number;
   topicCount: number;
-  pdfPageCount: number;
 }
 
-const TABS: Array<{ id: ActiveTab; label: string; shortLabel: string; icon: typeof CalendarClock }> = [
-  { id: 'planner', label: 'Planner Workspace', shortLabel: 'Planner', icon: CalendarClock },
-  { id: 'pdf', label: 'Course PDF Reader', shortLabel: 'PDF', icon: FileText },
-  { id: 'guide', label: 'Algorithm & Limits', shortLabel: 'Guide', icon: BookOpen },
+const TABS: Array<{ id: ActiveTab; label: string; shortLabel: string; icon: typeof LayoutDashboard }> = [
+  { id: 'dashboard', label: 'Dashboard', shortLabel: 'Home', icon: LayoutDashboard },
+  { id: 'documents', label: 'Documents', shortLabel: 'Docs', icon: FileText },
+  { id: 'graph', label: 'Knowledge Graph', shortLabel: 'Graph', icon: GitBranch },
+  { id: 'pyq', label: 'PYQ Analytics', shortLabel: 'PYQ', icon: BarChart2 },
+  { id: 'mastery', label: 'Mastery', shortLabel: 'Mastery', icon: Target },
+  { id: 'planner', label: 'Study Planner', shortLabel: 'Planner', icon: CalendarClock },
+  { id: 'compare', label: 'Algorithms', shortLabel: 'Compare', icon: Scale },
+  { id: 'guide', label: 'Guide', shortLabel: 'Guide', icon: BookOpen },
 ];
 
 export function Header({
@@ -31,21 +40,20 @@ export function Header({
   onTabChange,
   healthStatus,
   onRetryHealth,
-  onResetDemo,
+  courseCount,
+  documentCount,
   topicCount,
-  pdfPageCount,
 }: HeaderProps) {
   return (
-    <header className="sticky top-0 z-30 border-b border-border-subtle bg-canvas/92 backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b border-border-subtle bg-canvas/94 backdrop-blur-md">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-wrap items-center justify-between gap-3 py-3">
-          {/* Brand mark */}
+        <div className="flex flex-wrap items-center justify-between gap-3 py-2.5">
           <div className="flex items-center gap-3 min-w-0">
             <div
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-navy text-canvas shadow-sm"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-navy text-canvas shadow-xs"
               aria-hidden="true"
             >
-              <svg viewBox="0 0 28 28" className="h-6 w-6" fill="none">
+              <svg viewBox="0 0 28 28" className="h-5 w-5" fill="none">
                 <path
                   d="M5 19.5L10.5 12L15.5 15.5L22.5 7.5"
                   stroke="#2DD4BF"
@@ -61,95 +69,88 @@ export function Header({
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="font-editorial text-xl font-semibold tracking-tight text-navy truncate">
+                <span className="font-editorial text-lg sm:text-xl font-semibold tracking-tight text-navy truncate">
                   Academic Recovery
                 </span>
                 <span className="hidden sm:inline-flex items-center rounded-full border border-teal-border bg-teal-soft px-2 py-0.5 text-[11px] font-medium text-teal-dark">
-                  v0.1 · Local
+                  Local · :8001
                 </span>
               </div>
-              <p className="text-xs text-slate-meta truncate">
-                Deterministic prerequisite-aware study planner
+              <p className="text-[11px] text-slate-meta truncate">
+                Adaptive study planning, retrieval &amp; mastery workspace
               </p>
             </div>
           </div>
 
-          {/* Right status & actions */}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onRetryHealth}
-              title={
-                healthStatus === 'online'
-                  ? 'Local FastAPI backend is reachable at /api/health. Click to re-check.'
-                  : healthStatus === 'offline'
-                    ? 'Backend API is offline. Run start.cmd from project root, then click to retry.'
-                    : 'Checking backend API status...'
-              }
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
-                healthStatus === 'online'
-                  ? 'border-emerald-border bg-emerald-soft text-emerald-text hover:bg-emerald-soft/80'
-                  : healthStatus === 'offline'
-                    ? 'border-crimson-border bg-crimson-soft text-crimson-text hover:bg-crimson-soft/80'
-                    : 'border-border-subtle bg-surface text-navy-muted'
-              }`}
-              aria-live="polite"
-            >
-              {healthStatus === 'online' ? (
-                <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
-              ) : healthStatus === 'offline' ? (
-                <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
-              ) : (
-                <Activity className="h-3.5 w-3.5 animate-pulse" aria-hidden="true" />
-              )}
-              <span>
-                {healthStatus === 'online'
-                  ? 'API Online'
-                  : healthStatus === 'offline'
-                    ? 'API Offline · Retry'
-                    : 'Checking API…'}
-              </span>
-              {healthStatus === 'offline' && <RefreshCw className="h-3 w-3 ml-0.5" aria-hidden="true" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={onResetDemo}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-xs font-medium text-navy-muted transition-colors hover:border-border-strong hover:bg-subtle hover:text-navy"
-              title="Reset topics and available minutes to the Classical Mechanics demo"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Reset Demo</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onRetryHealth}
+            title={
+              healthStatus === 'online'
+                ? 'FastAPI backend is reachable at /api/health. Click to re-check.'
+                : healthStatus === 'offline'
+                  ? 'Backend API is offline on port 8001. Click to retry.'
+                  : 'Checking backend API status...'
+            }
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+              healthStatus === 'online'
+                ? 'border-emerald-border bg-emerald-soft text-emerald-text hover:bg-emerald-soft/80'
+                : healthStatus === 'offline'
+                  ? 'border-crimson-border bg-crimson-soft text-crimson-text hover:bg-crimson-soft/80'
+                  : 'border-border-subtle bg-surface text-navy-muted'
+            }`}
+            aria-live="polite"
+          >
+            {healthStatus === 'online' ? (
+              <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : healthStatus === 'offline' ? (
+              <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <Activity className="h-3.5 w-3.5 animate-pulse" aria-hidden="true" />
+            )}
+            <span>
+              {healthStatus === 'online'
+                ? 'API Online'
+                : healthStatus === 'offline'
+                  ? 'API Offline · Retry'
+                  : 'Checking…'}
+            </span>
+            {healthStatus === 'offline' && <RefreshCw className="h-3 w-3 ml-0.5" aria-hidden="true" />}
+          </button>
         </div>
 
-        {/* Navigation tabs */}
         <nav className="flex gap-1 overflow-x-auto pb-2 thin-scroll" aria-label="Workspace views">
           {TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             const badge =
-              tab.id === 'planner' ? topicCount : tab.id === 'pdf' && pdfPageCount > 0 ? pdfPageCount : null;
+              tab.id === 'dashboard' && courseCount > 0
+                ? courseCount
+                : tab.id === 'documents' && documentCount > 0
+                  ? documentCount
+                  : tab.id === 'graph' && topicCount > 0
+                    ? topicCount
+                    : null;
+
             return (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => onTabChange(tab.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`inline-flex shrink-0 items-center gap-1.5 sm:gap-2 rounded-lg px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm font-medium transition-all ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs sm:px-3 sm:py-1.5 sm:text-[13px] font-medium transition-colors ${
                   isActive
-                    ? 'bg-navy text-canvas shadow-sm'
+                    ? 'bg-navy text-canvas shadow-xs'
                     : 'text-navy-muted hover:bg-subtle hover:text-navy'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
-                <span className="hidden sm:inline">{tab.label}</span>
-                <span className="sm:hidden">{tab.shortLabel}</span>
+                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden md:inline">{tab.label}</span>
+                <span className="md:hidden">{tab.shortLabel}</span>
                 {badge !== null && (
                   <span
-                    className={`rounded-full px-1.5 py-0.5 font-mono text-[11px] tabular-nums leading-none ${
-                      isActive ? 'bg-canvas/18 text-canvas' : 'bg-subtle text-navy-muted'
+                    className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums leading-none ${
+                      isActive ? 'bg-canvas/20 text-canvas' : 'bg-subtle text-navy-muted'
                     }`}
                   >
                     {badge}

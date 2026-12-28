@@ -20,9 +20,15 @@ export function ErrorAlert({ error, title, onRetry, onDismiss }: ErrorAlertProps
       ? 'Backend API is Offline'
       : isApiError && error.kind === 'validation'
         ? 'Request Validation Error (HTTP 422)'
-        : isApiError && error.kind === 'payload'
-          ? 'File Too Large (HTTP 413)'
-          : 'Unable to Complete Request');
+        : isApiError && error.kind === 'conflict'
+          ? 'Schedule State Conflict (HTTP 409)'
+          : isApiError && error.kind === 'unavailable'
+            ? 'Optional Service Unavailable (HTTP 503)'
+            : isApiError && error.kind === 'not_found'
+              ? 'Resource Not Found (HTTP 404)'
+              : isApiError && error.kind === 'payload'
+                ? 'File Too Large (HTTP 413)'
+                : 'Unable to Complete Request');
 
   const message = isApiError ? error.message : error;
   const actionHint = isApiError ? error.actionHint : 'Review the message below and try again.';
@@ -77,12 +83,9 @@ export function ErrorAlert({ error, title, onRetry, onDismiss }: ErrorAlertProps
           </p>
 
           {isOffline && (
-            <div className="mt-2 inline-flex items-center gap-2 rounded-lg border border-amber-border/80 bg-surface/80 px-3 py-1.5 font-mono text-xs text-navy">
+            <div className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-lg border border-amber-border/80 bg-surface/80 px-3 py-1.5 font-mono text-[11px] text-navy">
               <Terminal className="h-3.5 w-3.5 text-amber-text shrink-0" aria-hidden="true" />
-              <span>start.cmd</span>
-              <span className="font-sans text-[11px] text-slate-meta">
-                (starts API at http://127.0.0.1:8000)
-              </span>
+              <span>.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8001</span>
             </div>
           )}
 
