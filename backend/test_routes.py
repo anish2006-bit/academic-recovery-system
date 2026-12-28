@@ -449,3 +449,34 @@ class Routes(TestCase):
         self.assertEqual(
             self.client.get(url + "/recommend?topic=force").status_code, 404
         )
+
+    def test_recording(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+
+        root = "/api/courses/1/lectures"
+
+        def upload(data):
+            return self.client.post(
+                root + "/recording?source=audio",
+                content=data,
+                headers={"Content-Type": "application/octet-stream"},
+            )
+
+        self.assertEqual(upload(b"").status_code, 422)
+        with patch.dict("os.environ", {"WHISPER_MODEL_DIR": ""}):
+            self.assertEqual(upload(b"audio").status_code, 503)
+        with patch.dict("os.environ", {"WHISPER_MODEL_DIR": "mock"}), patch(
+            "backend.recordings.Path.is_file", return_value=True
+        ), patch("backend.recordings.local_model") as model:
+            model.return_value.transcribe.return_value = (
+                [SimpleNamespace(start=3.0, end=5.0, text="Gravity")],
+                SimpleNamespace(duration=6),
+            )
+            self.assertEqual(upload(b"audio").status_code, 200)
+            self.assertEqual(
+                self.client.get(root + "/recommend?topic=gravity").json()[0][
+                    "start_seconds"
+                ],
+                3,
+            )

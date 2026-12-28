@@ -10,6 +10,7 @@ from .routes import router
 from .diagnostics import router as diagnostics_router
 from .ai_routes import router as ai_router
 from .lectures import router as lecture_router
+from .recordings import router as recording_router
 
 app = FastAPI(title="Academic Recovery", version="0.1.0")
 
@@ -26,7 +27,13 @@ def plan(request: Request) -> Plan:
 
 app.post("/api/pages")(extract_pages)
 app.include_router(auth_router)
-for protected in (router, diagnostics_router, ai_router, lecture_router):
+for protected in (
+    router,
+    diagnostics_router,
+    ai_router,
+    lecture_router,
+    recording_router,
+):
     app.include_router(protected, dependencies=[Depends(require_account)])
 
 
