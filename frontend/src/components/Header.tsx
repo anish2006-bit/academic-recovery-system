@@ -22,7 +22,7 @@ interface HeaderProps {
 
 const TABS: Array<{ id: ActiveTab; label: string; shortLabel: string; icon: typeof CalendarClock }> = [
   { id: 'planner', label: 'Planner Workspace', shortLabel: 'Planner', icon: CalendarClock },
-  { id: 'pdf', label: 'Course PDF Reader', shortLabel: 'PDF Reader', icon: FileText },
+  { id: 'pdf', label: 'Course PDF Reader', shortLabel: 'PDF', icon: FileText },
   { id: 'guide', label: 'Algorithm & Limits', shortLabel: 'Guide', icon: BookOpen },
 ];
 
@@ -137,13 +137,13 @@ export function Header({
                 type="button"
                 onClick={() => onTabChange(tab.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-all ${
+                className={`inline-flex shrink-0 items-center gap-1.5 sm:gap-2 rounded-lg px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm font-medium transition-all ${
                   isActive
                     ? 'bg-navy text-canvas shadow-sm'
                     : 'text-navy-muted hover:bg-subtle hover:text-navy'
                 }`}
               >
-                <Icon className="h-4 w-4" aria-hidden="true" />
+                <Icon className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
                 <span className="hidden sm:inline">{tab.label}</span>
                 <span className="sm:hidden">{tab.shortLabel}</span>
                 {badge !== null && (

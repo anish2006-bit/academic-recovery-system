@@ -86,7 +86,7 @@ export function HeroFocus({
                 </span>
               )}
               {currentSnapshot && (
-                <span className="font-mono text-xs text-canvas/70 tabular-nums">
+                <span className="whitespace-nowrap font-mono text-xs text-canvas/70 tabular-nums">
                   Budget: {currentSnapshot.availableMinutes} min
                 </span>
               )}
@@ -213,7 +213,7 @@ export function HeroFocus({
                       : 'border-border-subtle bg-canvas hover:border-border-strong focus:border-teal focus:bg-surface'
                   }`}
                 />
-                <span className="text-sm font-medium text-navy-muted">
+                <span className="whitespace-nowrap text-sm font-medium text-navy-muted">
                   min <span className="text-slate-meta">({formatDuration(safeBudget)})</span>
                 </span>
               </div>

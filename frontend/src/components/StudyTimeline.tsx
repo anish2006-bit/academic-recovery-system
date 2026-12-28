@@ -61,7 +61,7 @@ export function StudyTimeline({
           <h2 className="font-editorial text-lg font-semibold text-navy">
             Study Window Timeline
           </h2>
-          <span className="rounded-full bg-subtle px-2.5 py-0.5 font-mono text-[11px] font-medium text-navy-muted tabular-nums">
+          <span className="shrink-0 whitespace-nowrap rounded-full bg-subtle px-2.5 py-0.5 font-mono text-[11px] font-medium text-navy-muted tabular-nums">
             15-min blocks
           </span>
         </div>
@@ -121,8 +121,8 @@ export function StudyTimeline({
                   }`}
                 >
                   {widthPct >= 6.5 && (
-                    <span className="truncate px-1 font-mono text-[10px] font-medium tabular-nums">
-                      #{idx + 1}
+                    <span className="hidden sm:inline truncate px-0.5 font-mono text-[10px] font-medium tabular-nums">
+                      {idx + 1}
                     </span>
                   )}
                 </button>
@@ -177,8 +177,8 @@ export function StudyTimeline({
                 style={{ backgroundColor: palette.bg }}
                 aria-hidden="true"
               />
-              <span className="max-w-[180px] truncate">{topicName}</span>
-              <span className="font-mono text-[11px] text-slate-meta tabular-nums">
+              <span className="max-w-[165px] truncate">{topicName}</span>
+              <span className="shrink-0 whitespace-nowrap font-mono text-[11px] text-slate-meta tabular-nums">
                 {stat.minutes}m ({stat.blocks}×15)
               </span>
             </button>
