@@ -1,0 +1,100 @@
+﻿import os
+from collections.abc import Iterator
+from functools import lru_cache
+from sqlalchemy import JSON, ForeignKey, UniqueConstraint, create_engine, event
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+
+
+class Base(DeclarativeBase):
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+
+class Course(Base):
+    __tablename__ = "courses"
+    name: Mapped[str]
+
+
+class CourseItem:
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), index=True)
+
+
+class Document(CourseItem, Base):
+    __tablename__ = "documents"
+    __table_args__ = (UniqueConstraint("course_id", "digest"),)
+    digest: Mapped[str]
+    source: Mapped[str]
+    kind: Mapped[str]
+    year: Mapped[int | None]
+    pages: Mapped[list] = mapped_column(JSON)
+    chunks: Mapped[list] = mapped_column(JSON)
+
+
+class Topic(CourseItem, Base):
+    __tablename__ = "topics"
+    __table_args__ = (UniqueConstraint("course_id", "name"),)
+    name: Mapped[str]
+    requires: Mapped[list] = mapped_column(JSON)
+
+
+class StudentTopic:
+    student: Mapped[str]
+    topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id"))
+
+
+class Mastery(StudentTopic, Base):
+    __tablename__ = "mastery"
+    __table_args__ = (UniqueConstraint("student", "topic_id"),)
+    correct: Mapped[int]
+    incorrect: Mapped[int]
+    knowledge: Mapped[float]
+    parameters: Mapped[dict] = mapped_column(JSON)
+
+
+class Attempt(StudentTopic, Base):
+    __tablename__ = "attempts"
+    correct: Mapped[bool]
+    diagnostic: Mapped[bool]
+    snapshot: Mapped[dict] = mapped_column(JSON)
+
+
+class StudyPlan(CourseItem, Base):
+    __tablename__ = "plans"
+    student: Mapped[str]
+    settings: Mapped[dict] = mapped_column(JSON)
+    elapsed: Mapped[int]
+    version: Mapped[int] = mapped_column()
+    __mapper_args__ = {"version_id_col": version}
+
+
+class StudySession(Base):
+    __tablename__ = "sessions"
+    plan_id: Mapped[int] = mapped_column(ForeignKey("plans.id"), index=True)
+    topic: Mapped[str]
+    start: Mapped[int]
+    minutes: Mapped[int]
+    status: Mapped[str]
+
+
+class Revision(Base):
+    __tablename__ = "revisions"
+    plan_id: Mapped[int] = mapped_column(ForeignKey("plans.id"), index=True)
+    change: Mapped[dict] = mapped_column(JSON)
+
+
+@lru_cache
+def database(url: str) -> sessionmaker[Session]:
+    engine = create_engine(url)
+    if engine.dialect.name == "sqlite":
+
+        @event.listens_for(engine, "connect")
+        def enable_keys(connection, record):
+            connection.execute("PRAGMA foreign_keys=ON")
+
+    Base.metadata.create_all(engine)
+    return sessionmaker(engine, expire_on_commit=False)
+
+
+def session() -> Iterator[Session]:
+    factory = database(os.getenv("DATABASE_URL", "sqlite:///recovery.sqlite3"))
+    with factory.begin() as db:
+        yield db
