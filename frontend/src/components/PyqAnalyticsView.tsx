@@ -1,8 +1,8 @@
 import { AlertTriangle, BarChart2, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, fetchPyqHistory } from '../lib/api';
-import { computeYearTrendSeries, extractDistinctYears, filterPyqByYears } from '../lib/pyq';
-import { CourseView, PyqHistoryResponse } from '../types/api';
+import { computeYearTrendSeries, extractDistinctYears, groupSimilarQuestions } from '../lib/pyq';
+import { CourseView, PyqHistoryResponse, PyqPattern } from '../types/api';
 import { ErrorAlert } from './ErrorAlert';
 
 interface PyqAnalyticsViewProps {
@@ -12,10 +12,13 @@ interface PyqAnalyticsViewProps {
 export function PyqAnalyticsView({ course }: PyqAnalyticsViewProps) {
   const [decayRaw, setDecayRaw] = useState('0.8');
   const [thresholdRaw, setThresholdRaw] = useState('0.65');
+  const [pattern, setPattern] = useState<PyqPattern>('standard');
+  const [selectedYears, setSelectedYears] = useState<number[]>([]);
+  const [knownYears, setKnownYears] = useState<number[]>([]);
+
   const [data, setData] = useState<PyqHistoryResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<ApiError | string | null>(null);
-  const [selectedYears, setSelectedYears] = useState<number[]>([]);
   const [activeGroup, setActiveGroup] = useState<number | null>(null);
 
   const loadPyq = useCallback(async () => {
@@ -26,40 +29,43 @@ export function PyqAnalyticsView({ course }: PyqAnalyticsViewProps) {
       const result = await fetchPyqHistory(course.id, {
         decay: Math.min(1, Math.max(0, Number(decayRaw) || 0.8)),
         threshold: Math.min(1, Math.max(0.05, Number(thresholdRaw) || 0.65)),
+        years: selectedYears,
+        pattern,
       });
       setData(result);
+      if (selectedYears.length === 0) {
+        setKnownYears(extractDistinctYears(result.questions));
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err : 'Failed to load PYQ analytics.');
     } finally {
       setIsLoading(false);
     }
-  }, [course, decayRaw, thresholdRaw]);
+  }, [course, decayRaw, thresholdRaw, selectedYears, pattern]);
 
   useEffect(() => {
     void loadPyq();
   }, [loadPyq]);
 
-  const years = useMemo(() => (data ? extractDistinctYears(data.questions) : []), [data]);
-  const filtered = useMemo(
-    () => (data ? filterPyqByYears(data, selectedYears, Number(decayRaw) || 0.8) : null),
-    [data, selectedYears, decayRaw],
-  );
   const yearTrend = useMemo(
     () => (data ? computeYearTrendSeries(data.questions) : []),
     [data],
   );
+  const groups = useMemo(
+    () => (data ? groupSimilarQuestions(data.questions) : []),
+    [data],
+  );
 
-  const freqEntries = filtered
-    ? Object.entries(filtered.frequency).sort((a, b) => b[1] - a[1])
+  const freqEntries = data
+    ? Object.entries(data.frequency).sort((a, b) => b[1] - a[1])
     : [];
-  const marksEntries = filtered
-    ? Object.entries(filtered.knownMarks).sort((a, b) => b[1] - a[1])
+  const marksEntries = data
+    ? Object.entries(data.known_marks).sort((a, b) => b[1] - a[1])
     : [];
   const maxFreq = Math.max(1, ...freqEntries.map(([, v]) => v));
   const maxMarks = Math.max(1, ...marksEntries.map(([, v]) => v));
   const maxTrend = Math.max(1, ...yearTrend.map((t) => t.totalQuestions));
-
-  const repeatedGroups = filtered ? filtered.groups.filter((g) => g.questions.length > 1) : [];
+  const repeatedGroups = groups.filter((g) => g.questions.length > 1);
 
   return (
     <div className="space-y-5">
@@ -69,13 +75,25 @@ export function PyqAnalyticsView({ course }: PyqAnalyticsViewProps) {
             Previous-Year Question Analytics
           </h1>
           <p className="text-xs text-slate-meta">
-            Historical counts extracted from documents classified as <span className="font-mono">exam</span>.
-            Counts do not predict future exam papers.
+            Server-side filtering, pattern selection, and per-paper extraction diagnostics.
           </p>
         </div>
 
         {course && (
-          <div className="flex flex-wrap items-center gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            <label className="inline-flex items-center gap-1.5 text-navy-muted">
+              <span>Pattern</span>
+              <select
+                aria-label="Exam question numbering pattern"
+                value={pattern}
+                onChange={(e) => setPattern(e.target.value as PyqPattern)}
+                className="rounded-lg border border-border-subtle bg-surface px-2 py-1 text-xs text-navy"
+              >
+                <option value="standard">Standard (1. / Q1.)</option>
+                <option value="parenthesized">Parenthesized ((1))</option>
+                <option value="numbered">Numbered (1 )</option>
+              </select>
+            </label>
             <label className="inline-flex items-center gap-1.5 text-navy-muted">
               <span>Decay</span>
               <input
@@ -89,7 +107,7 @@ export function PyqAnalyticsView({ course }: PyqAnalyticsViewProps) {
               />
             </label>
             <label className="inline-flex items-center gap-1.5 text-navy-muted">
-              <span>Similarity</span>
+              <span>Sim</span>
               <input
                 type="number"
                 min={0.05}
@@ -119,9 +137,8 @@ export function PyqAnalyticsView({ course }: PyqAnalyticsViewProps) {
         <div className="rounded-2xl border border-dashed border-border-strong bg-surface p-10 text-center text-sm text-navy-muted">
           Create or select a course and upload exam PDFs to analyze historical questions.
         </div>
-      ) : data && filtered ? (
+      ) : data ? (
         <>
-          {/* Uncertainty & data coverage notice */}
           <div className="rounded-2xl border border-amber-border/80 bg-amber-soft/45 px-5 py-3.5 text-xs text-amber-text space-y-1.5">
             <div className="flex items-start gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
@@ -136,10 +153,9 @@ export function PyqAnalyticsView({ course }: PyqAnalyticsViewProps) {
             </div>
           </div>
 
-          {/* Year filter bar */}
-          {years.length > 0 && (
+          {knownYears.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-semibold text-navy-muted">Filter year (client-side):</span>
+              <span className="font-semibold text-navy-muted">Filter year (server-side):</span>
               <button
                 type="button"
                 onClick={() => setSelectedYears([])}
@@ -151,7 +167,7 @@ export function PyqAnalyticsView({ course }: PyqAnalyticsViewProps) {
               >
                 All years
               </button>
-              {years.map((yr) => {
+              {knownYears.map((yr) => {
                 const active = selectedYears.includes(yr);
                 return (
                   <button
@@ -175,27 +191,61 @@ export function PyqAnalyticsView({ course }: PyqAnalyticsViewProps) {
             </div>
           )}
 
+          {/* Extraction coverage diagnostics */}
+          {data.coverage && data.coverage.length > 0 && (
+            <section className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] space-y-2.5">
+              <h2 className="font-editorial text-lg font-semibold text-navy">
+                Extraction Coverage Diagnostics
+              </h2>
+              <p className="text-[11px] text-slate-meta">
+                Unparsed lines count nonblank lines before the first matched question on each page
+                (including headers).
+              </p>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs font-mono tabular-nums">
+                  <thead>
+                    <tr className="border-b border-border-subtle font-sans text-[11px] uppercase tracking-wider text-slate-meta">
+                      <th className="py-1.5 pr-3">Document ID</th>
+                      <th className="py-1.5 px-3 text-right">Questions Extracted</th>
+                      <th className="py-1.5 pl-3 text-right">Unparsed Lines</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border-subtle/70">
+                    {data.coverage.map((c) => (
+                      <tr key={c.document_id}>
+                        <td className="py-1.5 pr-3 text-navy">doc #{c.document_id}</td>
+                        <td className="py-1.5 px-3 text-right text-teal-dark font-semibold">
+                          {c.questions}
+                        </td>
+                        <td className="py-1.5 pl-3 text-right text-navy-muted">
+                          {c.unparsed_lines}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
           {data.papers === 0 || data.questions.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-border-strong bg-surface p-10 text-center space-y-2">
               <BarChart2 className="mx-auto h-8 w-8 text-border-strong" />
-              <p className="text-sm font-medium text-navy">No exam questions extracted yet</p>
+              <p className="text-sm font-medium text-navy">No exam questions extracted</p>
               <p className="text-xs text-slate-meta max-w-md mx-auto">
-                Upload a PDF classified as <strong>Previous-year paper</strong> in Documents using
-                numbered lines per page (e.g., <span className="font-mono">1. Derive Lagrange equations [10 marks]</span>).
+                Upload PDFs classified as <strong>Previous-year paper</strong> or try another
+                numbering pattern above.
               </p>
             </div>
           ) : (
             <>
-              {/* Charts row */}
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                 <section className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] space-y-3">
                   <h2 className="font-editorial text-lg font-semibold text-navy">
                     Topic Frequency &amp; Weighted Count
                   </h2>
                   {freqEntries.length === 0 ? (
-                    <p className="text-xs text-slate-meta">
-                      No questions matched course graph topics in this filter.
-                    </p>
+                    <p className="text-xs text-slate-meta">No questions matched course topics.</p>
                   ) : (
                     <div className="space-y-3">
                       {freqEntries.map(([topic, count]) => (
@@ -203,7 +253,7 @@ export function PyqAnalyticsView({ course }: PyqAnalyticsViewProps) {
                           <div className="flex items-center justify-between text-xs">
                             <span className="font-medium text-navy truncate pr-2">{topic}</span>
                             <span className="font-mono text-[11px] text-navy-muted tabular-nums">
-                              {count} q · w:{(filtered.weightedCounts[topic] ?? 0).toFixed(2)}
+                              {count} q · w:{(data.weighted_counts[topic] ?? 0).toFixed(2)}
                             </span>
                           </div>
                           <div className="h-2.5 w-full rounded-full bg-border-subtle overflow-hidden">
@@ -249,7 +299,6 @@ export function PyqAnalyticsView({ course }: PyqAnalyticsViewProps) {
                 </section>
               </div>
 
-              {/* Historical trend by year */}
               {yearTrend.length > 0 && (
                 <section className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] space-y-3">
                   <h2 className="font-editorial text-lg font-semibold text-navy">
@@ -261,7 +310,10 @@ export function PyqAnalyticsView({ course }: PyqAnalyticsViewProps) {
                         <span className="font-mono text-[11px] text-navy tabular-nums">
                           {point.totalQuestions}q
                         </span>
-                        <div className="w-10 rounded-t-md bg-teal transition-all" style={{ height: `${Math.max(12, (point.totalQuestions / maxTrend) * 84)}px` }} />
+                        <div
+                          className="w-10 rounded-t-md bg-teal"
+                          style={{ height: `${Math.max(12, (point.totalQuestions / maxTrend) * 84)}px` }}
+                        />
                         <span className="font-mono text-[11px] text-slate-meta">{point.year}</span>
                       </div>
                     ))}
@@ -269,7 +321,6 @@ export function PyqAnalyticsView({ course }: PyqAnalyticsViewProps) {
                 </section>
               )}
 
-              {/* Repeated / similar groups */}
               <section className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-editorial text-lg font-semibold text-navy">
@@ -285,11 +336,9 @@ export function PyqAnalyticsView({ course }: PyqAnalyticsViewProps) {
                     </button>
                   )}
                 </div>
-
                 {repeatedGroups.length === 0 ? (
                   <p className="text-xs text-slate-meta">
-                    No repeated question clusters met the current TF-IDF similarity threshold (
-                    {thresholdRaw}).
+                    No repeated clusters met similarity threshold {thresholdRaw}.
                   </p>
                 ) : (
                   <div className="flex flex-wrap gap-2">
@@ -312,13 +361,12 @@ export function PyqAnalyticsView({ course }: PyqAnalyticsViewProps) {
                 )}
               </section>
 
-              {/* Questions explorer */}
               <section className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] space-y-3">
                 <h2 className="font-editorial text-lg font-semibold text-navy">
-                  Extracted Questions
+                  Extracted Questions ({data.questions.length})
                 </h2>
-                <div className="space-y-2 max-h-[440px] overflow-y-auto pr-1 thin-scroll">
-                  {filtered.questions
+                <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1 thin-scroll">
+                  {data.questions
                     .filter((q) => activeGroup === null || q.group === activeGroup)
                     .map((q, idx) => (
                       <article

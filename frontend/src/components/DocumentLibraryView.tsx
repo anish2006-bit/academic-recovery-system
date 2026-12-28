@@ -1,22 +1,37 @@
 import {
   AlertTriangle,
+  BookOpen,
+  Check,
   CopyCheck,
   FileText,
   Loader2,
+  Pencil,
   Search,
+  Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { ApiError, searchCourseDocuments, uploadCourseDocument } from '../lib/api';
+import {
+  aiSearchCourseDocuments,
+  ApiError,
+  deleteCourseDocument,
+  fetchDocumentPages,
+  patchCourseDocument,
+  uploadCourseDocument,
+} from '../lib/api';
 import { formatBytes, MAX_PDF_BYTES } from '../lib/format';
 import { splitHighlightSegments } from '../lib/search';
 import {
+  AiAvailability,
   CourseView,
   DocumentKind,
   DocumentView,
   EditableTopic,
   PdfPage,
   SearchHit,
+  SearchMode,
+  StoredPage,
 } from '../types/api';
 import { ErrorAlert } from './ErrorAlert';
 import { PdfReaderView } from './PdfReaderView';
@@ -24,8 +39,8 @@ import { PdfReaderView } from './PdfReaderView';
 interface DocumentLibraryViewProps {
   course: CourseView | null;
   documents: DocumentView[];
+  aiStatus: AiAvailability | null;
   onDocumentsChanged: () => Promise<void>;
-  // Preserved stateless /api/pages reader props
   pages: PdfPage[];
   fileName: string | null;
   fileSizeBytes: number | null;
@@ -53,6 +68,7 @@ const KIND_STYLES: Record<DocumentKind, string> = {
 export function DocumentLibraryView({
   course,
   documents,
+  aiStatus,
   onDocumentsChanged,
   pages,
   fileName,
@@ -74,16 +90,30 @@ export function DocumentLibraryView({
   const [chunkSizeRaw, setChunkSizeRaw] = useState('200');
   const [overlapRaw, setOverlapRaw] = useState('30');
   const [isUploading, setIsUploading] = useState(false);
-  const [uploadNotice, setUploadNotice] = useState<{ duplicate: boolean; doc: DocumentView } | null>(
-    null,
-  );
+  const [uploadNotice, setUploadNotice] = useState<DocumentView | null>(null);
   const [uploadError, setUploadError] = useState<ApiError | string | null>(null);
 
-  // Filter & search
+  // Edit / delete / stored pages viewer
+  const [editingDocId, setEditingDocId] = useState<number | null>(null);
+  const [editKind, setEditKind] = useState<DocumentKind>('notes');
+  const [editYear, setEditYear] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [viewingDoc, setViewingDoc] = useState<DocumentView | null>(null);
+  const [storedPages, setStoredPages] = useState<StoredPage[]>([]);
+  const [loadingPages, setLoadingPages] = useState(false);
+  const [expandedPage, setExpandedPage] = useState<number | null>(null);
+
+  // Search (POST /ai/search supports bm25, dense, hybrid, filters & rerank)
   const [kindFilter, setKindFilter] = useState<'all' | DocumentKind>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchMode, setSearchMode] = useState<SearchMode>(
+    aiStatus?.dense ? 'hybrid' : 'bm25',
+  );
+  const [searchKind, setSearchKind] = useState<'all' | DocumentKind>('all');
+  const [searchYear, setSearchYear] = useState('');
+  const [searchSource, setSearchSource] = useState('');
+  const [rerank, setRerank] = useState(false);
   const [topK, setTopK] = useState('5');
-  const [hybrid, setHybrid] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [searchHits, setSearchHits] = useState<SearchHit[] | null>(null);
   const [searchError, setSearchError] = useState<ApiError | string | null>(null);
@@ -119,7 +149,10 @@ export function DocumentLibraryView({
 
     const trimmedSource = sourceName.trim() || selectedFile.name.slice(0, 100);
     const parsedYear = yearRaw.trim() ? Number(yearRaw.trim()) : null;
-    if (parsedYear !== null && (!Number.isInteger(parsedYear) || parsedYear < 1000 || parsedYear > 9999)) {
+    if (
+      parsedYear !== null &&
+      (!Number.isInteger(parsedYear) || parsedYear < 1000 || parsedYear > 9999)
+    ) {
       setUploadError('Year must be a 4-digit integer (1000–9999) or left blank.');
       return;
     }
@@ -137,9 +170,7 @@ export function DocumentLibraryView({
     setIsUploading(true);
     setUploadError(null);
     setUploadNotice(null);
-
     try {
-      const existingIds = new Set(documents.map((d) => d.id));
       const buffer = await selectedFile.arrayBuffer();
       const doc = await uploadCourseDocument(course.id, buffer, {
         source: trimmedSource,
@@ -148,8 +179,7 @@ export function DocumentLibraryView({
         size,
         overlap,
       });
-      const isDuplicate = existingIds.has(doc.id);
-      setUploadNotice({ duplicate: isDuplicate, doc });
+      setUploadNotice(doc);
       await onDocumentsChanged();
       setSelectedFile(null);
       setSourceName('');
@@ -161,6 +191,59 @@ export function DocumentLibraryView({
     }
   };
 
+  const handleSaveDocEdit = async (docId: number) => {
+    if (!course) return;
+    setUploadError(null);
+    const yearVal = editYear.trim() ? Number(editYear.trim()) : null;
+    if (
+      yearVal !== null &&
+      (!Number.isInteger(yearVal) || yearVal < 1000 || yearVal > 9999)
+    ) {
+      setUploadError('Year must be 1000–9999 or blank.');
+      return;
+    }
+    try {
+      await patchCourseDocument(course.id, docId, { kind: editKind, year: yearVal });
+      setEditingDocId(null);
+      await onDocumentsChanged();
+    } catch (err) {
+      setUploadError(err instanceof ApiError ? err : 'Could not update document.');
+    }
+  };
+
+  const handleDeleteDoc = async (docId: number) => {
+    if (!course) return;
+    setUploadError(null);
+    try {
+      await deleteCourseDocument(course.id, docId);
+      setConfirmDeleteId(null);
+      if (viewingDoc?.id === docId) {
+        setViewingDoc(null);
+        setStoredPages([]);
+      }
+      await onDocumentsChanged();
+    } catch (err) {
+      setUploadError(err instanceof ApiError ? err : 'Could not delete document.');
+    }
+  };
+
+  const handleOpenPages = async (doc: DocumentView) => {
+    if (!course) return;
+    setViewingDoc(doc);
+    setStoredPages([]);
+    setExpandedPage(null);
+    setLoadingPages(true);
+    setUploadError(null);
+    try {
+      const result = await fetchDocumentPages(course.id, doc.id);
+      setStoredPages(result);
+    } catch (err) {
+      setUploadError(err instanceof ApiError ? err : 'Could not load extracted pages.');
+    } finally {
+      setLoadingPages(false);
+    }
+  };
+
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!course) return;
@@ -169,9 +252,14 @@ export function DocumentLibraryView({
     setIsSearching(true);
     setSearchError(null);
     try {
-      const hits = await searchCourseDocuments(course.id, q, {
+      const hits = await aiSearchCourseDocuments(course.id, {
+        text: q,
+        mode: searchMode,
         k: Math.min(50, Math.max(1, Number(topK) || 5)),
-        hybrid,
+        kind: searchKind === 'all' ? null : searchKind,
+        year: searchYear.trim() ? Number(searchYear.trim()) : null,
+        source: searchSource.trim() || null,
+        rerank,
       });
       setSearchHits(hits);
     } catch (err) {
@@ -186,13 +274,12 @@ export function DocumentLibraryView({
 
   return (
     <div className="space-y-5">
-      {/* Mode toggle */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-editorial text-2xl font-semibold text-navy">Document Library</h1>
           <p className="text-xs text-slate-meta">
-            Ingest and search trusted PDFs locally for {course ? course.name : 'your course'}, or
-            use the stateless in-memory page reader.
+            Manage indexed PDFs, browse extracted pages/chunks, and run{' '}
+            {aiStatus?.dense ? 'MiniLM semantic/hybrid' : 'BM25'} search.
           </p>
         </div>
 
@@ -234,339 +321,588 @@ export function DocumentLibraryView({
           Create or select a course in the bar above to upload documents and search course chunks.
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
-          {/* Upload form */}
-          <form
-            onSubmit={(e) => void handleUpload(e)}
-            className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] lg:col-span-5 space-y-4"
-          >
-            <div className="flex items-center gap-2">
-              <Upload className="h-4 w-4 text-teal" />
-              <h2 className="font-editorial text-lg font-semibold text-navy">Upload PDF</h2>
-            </div>
-
-            <div className="rounded-xl border border-dashed border-border-strong bg-canvas p-4 text-center space-y-2">
-              <input
-                ref={fileRef}
-                type="file"
-                accept="application/pdf,.pdf"
-                aria-label="Select PDF for course library"
-                className="hidden"
-                onChange={(e) => {
-                  handleFilePicked(e.target.files?.[0]);
-                  e.target.value = '';
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                className="inline-flex items-center gap-2 rounded-lg bg-navy px-3.5 py-2 text-xs font-semibold text-canvas hover:bg-navy-soft"
-              >
-                <FileText className="h-3.5 w-3.5" />
-                {selectedFile ? 'Change PDF' : 'Choose PDF File'}
-              </button>
-              <p className="text-[11px] text-slate-meta truncate">
-                {selectedFile
-                  ? `${selectedFile.name} (${formatBytes(selectedFile.size)})`
-                  : 'Unencrypted, selectable text · max 10 MB, 200 pages'}
-              </p>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <label htmlFor="doc-source" className="block text-[11px] font-semibold text-navy-muted mb-1">
-                  Source label
-                </label>
-                <input
-                  id="doc-source"
-                  type="text"
-                  maxLength={100}
-                  value={sourceName}
-                  onChange={(e) => setSourceName(e.target.value)}
-                  placeholder="e.g. midterm-2024.pdf"
-                  className="w-full rounded-lg border border-border-subtle bg-canvas px-3 py-1.5 text-sm text-navy focus:border-teal focus:bg-surface"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="doc-kind" className="block text-[11px] font-semibold text-navy-muted mb-1">
-                    Classification
-                  </label>
-                  <select
-                    id="doc-kind"
-                    value={kind}
-                    onChange={(e) => setKind(e.target.value as DocumentKind)}
-                    className="w-full rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-xs font-medium text-navy focus:border-teal focus:bg-surface"
-                  >
-                    <option value="notes">Lecture notes</option>
-                    <option value="assignment">Assignment</option>
-                    <option value="exam">Previous-year paper</option>
-                    <option value="syllabus">Syllabus</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor="doc-year" className="block text-[11px] font-semibold text-navy-muted mb-1">
-                    Exam year (optional)
-                  </label>
-                  <input
-                    id="doc-year"
-                    type="number"
-                    min={1000}
-                    max={9999}
-                    value={yearRaw}
-                    onChange={(e) => setYearRaw(e.target.value)}
-                    placeholder="2024"
-                    className="w-full rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 font-mono text-xs text-navy tabular-nums focus:border-teal focus:bg-surface"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="chunk-size" className="block text-[11px] font-semibold text-navy-muted mb-1">
-                    Chunk size (words)
-                  </label>
-                  <input
-                    id="chunk-size"
-                    type="number"
-                    min={1}
-                    max={1000}
-                    value={chunkSizeRaw}
-                    onChange={(e) => setChunkSizeRaw(e.target.value)}
-                    className="w-full rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 font-mono text-xs text-navy tabular-nums focus:border-teal focus:bg-surface"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="chunk-overlap" className="block text-[11px] font-semibold text-navy-muted mb-1">
-                    Overlap (words)
-                  </label>
-                  <input
-                    id="chunk-overlap"
-                    type="number"
-                    min={0}
-                    value={overlapRaw}
-                    onChange={(e) => setOverlapRaw(e.target.value)}
-                    className="w-full rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 font-mono text-xs text-navy tabular-nums focus:border-teal focus:bg-surface"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {uploadError && <ErrorAlert error={uploadError} onDismiss={() => setUploadError(null)} />}
-
-            {uploadNotice && (
-              <div
-                className={`rounded-xl border px-3.5 py-2.5 text-xs ${
-                  uploadNotice.duplicate
-                    ? 'border-amber-border bg-amber-soft/70 text-amber-text'
-                    : 'border-emerald-border bg-emerald-soft text-emerald-text'
-                }`}
-              >
-                <div className="flex items-start gap-2">
-                  <CopyCheck className="h-4 w-4 shrink-0 mt-0.5" />
-                  <div className="space-y-0.5">
-                    <p className="font-semibold">
-                      {uploadNotice.duplicate
-                        ? `Duplicate PDF detected — reused record #${uploadNotice.doc.id} (${uploadNotice.doc.source})`
-                        : `Uploaded "${uploadNotice.doc.source}" as record #${uploadNotice.doc.id}`}
-                    </p>
-                    <p className="font-mono text-[11px]">
-                      {uploadNotice.doc.pages} pages · {uploadNotice.doc.chunks} chunks ·{' '}
-                      {KIND_LABELS[uploadNotice.doc.kind]}
-                      {uploadNotice.doc.empty_pages.length > 0
-                        ? ` · Empty pages (no OCR): ${uploadNotice.doc.empty_pages.join(', ')}`
-                        : ''}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={isUploading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal px-4 py-2.5 text-sm font-semibold text-canvas hover:bg-teal-dark disabled:opacity-60"
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+            {/* Upload form */}
+            <form
+              onSubmit={(e) => void handleUpload(e)}
+              className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] lg:col-span-5 space-y-4"
             >
-              {isUploading && <Loader2 className="h-4 w-4 animate-spin" />}
-              {isUploading ? 'Ingesting PDF…' : 'Ingest Document'}
-            </button>
-
-            <p className="text-[11px] text-slate-meta leading-relaxed">
-              Extracted text and chunks persist locally in SQLite on port 8001. Blank-only PDFs are
-              rejected with HTTP 422. Use trusted PDFs only.
-            </p>
-          </form>
-
-          {/* Right column: Document list + search */}
-          <div className="space-y-5 lg:col-span-7">
-            {/* Search panel */}
-            <section className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="font-editorial text-lg font-semibold text-navy">
-                  Search Course Documents
-                </h2>
-                <span className="font-mono text-[11px] text-slate-meta">
-                  {hybrid ? 'Hybrid (RRF)' : 'Offline BM25'}
-                </span>
+              <div className="flex items-center gap-2">
+                <Upload className="h-4 w-4 text-teal" />
+                <h2 className="font-editorial text-lg font-semibold text-navy">Upload PDF</h2>
               </div>
 
-              <form onSubmit={(e) => void handleSearch(e)} className="space-y-2.5">
-                <div className="flex gap-2">
-                  <div className="relative flex-1 min-w-0">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-meta" />
+              <div className="rounded-xl border border-dashed border-border-strong bg-canvas p-4 text-center space-y-2">
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  aria-label="Select PDF for course library"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleFilePicked(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  className="inline-flex items-center gap-2 rounded-lg bg-navy px-3.5 py-2 text-xs font-semibold text-canvas hover:bg-navy-soft"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  {selectedFile ? 'Change PDF' : 'Choose PDF File'}
+                </button>
+                <p className="text-[11px] text-slate-meta truncate">
+                  {selectedFile
+                    ? `${selectedFile.name} (${formatBytes(selectedFile.size)})`
+                    : 'Unencrypted, selectable text · max 10 MB, 200 pages'}
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label htmlFor="doc-source" className="block text-[11px] font-semibold text-navy-muted mb-1">
+                    Source label
+                  </label>
+                  <input
+                    id="doc-source"
+                    type="text"
+                    maxLength={100}
+                    value={sourceName}
+                    onChange={(e) => setSourceName(e.target.value)}
+                    placeholder="e.g. midterm-2024.pdf"
+                    className="w-full rounded-lg border border-border-subtle bg-canvas px-3 py-1.5 text-sm text-navy focus:border-teal focus:bg-surface"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="doc-kind" className="block text-[11px] font-semibold text-navy-muted mb-1">
+                      Classification
+                    </label>
+                    <select
+                      id="doc-kind"
+                      value={kind}
+                      onChange={(e) => setKind(e.target.value as DocumentKind)}
+                      className="w-full rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-xs font-medium text-navy focus:border-teal focus:bg-surface"
+                    >
+                      <option value="notes">Lecture notes</option>
+                      <option value="assignment">Assignment</option>
+                      <option value="exam">Previous-year paper</option>
+                      <option value="syllabus">Syllabus</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="doc-year" className="block text-[11px] font-semibold text-navy-muted mb-1">
+                      Exam year (optional)
+                    </label>
                     <input
-                      type="search"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search lecture notes, assignments, papers…"
-                      className="w-full rounded-xl border border-border-subtle bg-canvas py-2 pl-9 pr-3 text-sm text-navy focus:border-teal focus:bg-surface"
+                      id="doc-year"
+                      type="number"
+                      min={1000}
+                      max={9999}
+                      value={yearRaw}
+                      onChange={(e) => setYearRaw(e.target.value)}
+                      placeholder="2024"
+                      className="w-full rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 font-mono text-xs text-navy tabular-nums focus:border-teal focus:bg-surface"
                     />
                   </div>
-                  <button
-                    type="submit"
-                    disabled={isSearching || !searchQuery.trim()}
-                    className="rounded-xl bg-navy px-4 py-2 text-xs font-semibold text-canvas hover:bg-navy-soft disabled:opacity-50"
-                  >
-                    {isSearching ? 'Searching…' : 'Search'}
-                  </button>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-4 text-xs text-navy-muted">
-                  <label className="inline-flex items-center gap-1.5">
-                    <span>Top results</span>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="chunk-size" className="block text-[11px] font-semibold text-navy-muted mb-1">
+                      Chunk size (words)
+                    </label>
                     <input
+                      id="chunk-size"
                       type="number"
                       min={1}
-                      max={50}
-                      value={topK}
-                      onChange={(e) => setTopK(e.target.value)}
-                      className="w-14 rounded-md border border-border-subtle bg-canvas px-1.5 py-0.5 font-mono text-xs text-navy"
+                      max={1000}
+                      value={chunkSizeRaw}
+                      onChange={(e) => setChunkSizeRaw(e.target.value)}
+                      className="w-full rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 font-mono text-xs text-navy tabular-nums focus:border-teal focus:bg-surface"
                     />
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  </div>
+                  <div>
+                    <label htmlFor="chunk-overlap" className="block text-[11px] font-semibold text-navy-muted mb-1">
+                      Overlap (words)
+                    </label>
                     <input
-                      type="checkbox"
-                      checked={hybrid}
-                      onChange={(e) => setHybrid(e.target.checked)}
-                      className="accent-teal"
+                      id="chunk-overlap"
+                      type="number"
+                      min={0}
+                      value={overlapRaw}
+                      onChange={(e) => setOverlapRaw(e.target.value)}
+                      className="w-full rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 font-mono text-xs text-navy tabular-nums focus:border-teal focus:bg-surface"
                     />
-                    <span>Hybrid embeddings (requires local model)</span>
-                  </label>
-                </div>
-              </form>
-
-              {searchError && <ErrorAlert error={searchError} onDismiss={() => setSearchError(null)} />}
-
-              {searchHits !== null && (
-                <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1 thin-scroll">
-                  {searchHits.length === 0 ? (
-                    <p className="py-4 text-center text-xs text-slate-meta">
-                      No matching chunks found for &ldquo;{searchQuery}&rdquo;.
-                    </p>
-                  ) : (
-                    searchHits.map((hit, idx) => (
-                      <article
-                        key={`${hit.document_id}-${hit.page}-${hit.start}-${idx}`}
-                        className="rounded-xl border border-border-subtle bg-canvas/70 p-3.5 space-y-1.5"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                          <span className="font-semibold text-navy">
-                            {hit.source}{' '}
-                            <span className="font-mono text-teal-dark">
-                              (doc #{hit.document_id}, p.{hit.page})
-                            </span>
-                          </span>
-                          <span className="rounded-full bg-subtle px-2 py-0.5 font-mono text-navy-muted tabular-nums">
-                            score {hit.score.toFixed(3)}
-                          </span>
-                        </div>
-                        <p className="text-xs leading-relaxed text-navy-muted whitespace-pre-wrap">
-                          {splitHighlightSegments(hit.text, searchQuery).map((seg, i) =>
-                            seg.isMatch ? (
-                              <mark key={i} className="rounded bg-[#FDE68A] px-0.5 text-navy">
-                                {seg.text}
-                              </mark>
-                            ) : (
-                              <span key={i}>{seg.text}</span>
-                            ),
-                          )}
-                        </p>
-                      </article>
-                    ))
-                  )}
-                </div>
-              )}
-            </section>
-
-            {/* Uploaded documents list */}
-            <section className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-editorial text-lg font-semibold text-navy">
-                  Indexed Documents ({filteredDocs.length})
-                </h2>
-
-                <div className="flex flex-wrap gap-1 text-[11px]">
-                  {(['all', 'notes', 'assignment', 'exam', 'syllabus'] as const).map((key) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setKindFilter(key)}
-                      className={`rounded-md px-2 py-1 font-medium transition-colors ${
-                        kindFilter === key
-                          ? 'bg-navy text-canvas'
-                          : 'bg-canvas text-navy-muted hover:bg-subtle'
-                      }`}
-                    >
-                      {key === 'all' ? 'All' : KIND_LABELS[key]}
-                    </button>
-                  ))}
+                  </div>
                 </div>
               </div>
 
-              {filteredDocs.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-border-strong bg-canvas px-4 py-8 text-center text-xs text-slate-meta">
-                  No documents indexed in this category yet.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {filteredDocs.map((doc) => (
-                    <div
-                      key={doc.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-subtle bg-canvas/60 px-3.5 py-2.5"
+              {uploadError && <ErrorAlert error={uploadError} onDismiss={() => setUploadError(null)} />}
+
+              {uploadNotice && (
+                <div
+                  className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                    uploadNotice.duplicate
+                      ? 'border-amber-border bg-amber-soft/70 text-amber-text'
+                      : 'border-emerald-border bg-emerald-soft text-emerald-text'
+                  }`}
+                >
+                  <div className="flex items-start gap-2">
+                    <CopyCheck className="h-4 w-4 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <p className="font-semibold">
+                        {uploadNotice.duplicate
+                          ? `Duplicate PDF (duplicate=true) — reused record #${uploadNotice.id} (${uploadNotice.source})`
+                          : `Uploaded "${uploadNotice.source}" as record #${uploadNotice.id}`}
+                      </p>
+                      <p className="font-mono text-[11px]">
+                        {uploadNotice.pages} pages · {uploadNotice.chunks} chunks ·{' '}
+                        {KIND_LABELS[uploadNotice.kind]}
+                        {uploadNotice.empty_pages.length > 0
+                          ? ` · Empty pages: ${uploadNotice.empty_pages.join(', ')}`
+                          : ''}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={isUploading}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal px-4 py-2.5 text-sm font-semibold text-canvas hover:bg-teal-dark disabled:opacity-60"
+              >
+                {isUploading && <Loader2 className="h-4 w-4 animate-spin" />}
+                {isUploading ? 'Ingesting PDF…' : 'Ingest Document'}
+              </button>
+            </form>
+
+            {/* Right column: MiniLM Search + Indexed Documents */}
+            <div className="space-y-5 lg:col-span-7">
+              <section className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-editorial text-lg font-semibold text-navy">
+                    Semantic &amp; Keyword Search
+                  </h2>
+                  <span
+                    className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                      aiStatus?.dense
+                        ? 'bg-emerald-soft text-emerald-text border border-emerald-border'
+                        : 'bg-subtle text-slate-meta'
+                    }`}
+                  >
+                    {aiStatus?.dense ? 'MiniLM ONNX ready' : 'BM25 only'}
+                  </span>
+                </div>
+
+                <form onSubmit={(e) => void handleSearch(e)} className="space-y-2.5">
+                  <div className="flex gap-2">
+                    <div className="relative flex-1 min-w-0">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-meta" />
+                      <input
+                        type="search"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Search course chunks…"
+                        className="w-full rounded-xl border border-border-subtle bg-canvas py-2 pl-9 pr-3 text-sm text-navy focus:border-teal focus:bg-surface"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={isSearching || !searchQuery.trim()}
+                      className="rounded-xl bg-navy px-4 py-2 text-xs font-semibold text-canvas hover:bg-navy-soft disabled:opacity-50"
                     >
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-[11px] text-slate-meta">#{doc.id}</span>
-                          <span className="text-sm font-semibold text-navy truncate">{doc.source}</span>
-                          <span
-                            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${KIND_STYLES[doc.kind]}`}
-                          >
-                            {KIND_LABELS[doc.kind]}
-                          </span>
-                          {doc.year && (
-                            <span className="font-mono text-[11px] text-navy-muted">{doc.year}</span>
+                      {isSearching ? 'Searching…' : 'Search'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-[11px]">
+                    <select
+                      aria-label="Search mode"
+                      value={searchMode}
+                      onChange={(e) => setSearchMode(e.target.value as SearchMode)}
+                      className="rounded-lg border border-border-subtle bg-canvas px-2 py-1 text-navy"
+                    >
+                      <option value="bm25">BM25 (keyword)</option>
+                      <option value="dense">Dense (MiniLM)</option>
+                      <option value="hybrid">Hybrid (RRF)</option>
+                    </select>
+
+                    <select
+                      aria-label="Filter by document kind"
+                      value={searchKind}
+                      onChange={(e) => setSearchKind(e.target.value as 'all' | DocumentKind)}
+                      className="rounded-lg border border-border-subtle bg-canvas px-2 py-1 text-navy"
+                    >
+                      <option value="all">All kinds</option>
+                      <option value="notes">Notes</option>
+                      <option value="assignment">Assignment</option>
+                      <option value="exam">Exam</option>
+                      <option value="syllabus">Syllabus</option>
+                    </select>
+
+                    <input
+                      type="number"
+                      aria-label="Filter by year"
+                      placeholder="Year"
+                      value={searchYear}
+                      onChange={(e) => setSearchYear(e.target.value)}
+                      className="rounded-lg border border-border-subtle bg-canvas px-2 py-1 font-mono text-navy"
+                    />
+
+                    <input
+                      type="text"
+                      aria-label="Exact source filter"
+                      placeholder="Exact source"
+                      value={searchSource}
+                      onChange={(e) => setSearchSource(e.target.value)}
+                      className="rounded-lg border border-border-subtle bg-canvas px-2 py-1 text-navy"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-4 text-xs text-navy-muted">
+                    <label className="inline-flex items-center gap-1.5">
+                      <span>Top k</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={50}
+                        value={topK}
+                        onChange={(e) => setTopK(e.target.value)}
+                        className="w-14 rounded-md border border-border-subtle bg-canvas px-1.5 py-0.5 font-mono text-xs text-navy"
+                      />
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={rerank}
+                        onChange={(e) => setRerank(e.target.checked)}
+                        className="accent-teal"
+                      />
+                      <span>
+                        Rerank {aiStatus?.reranker ? '(ready)' : '(not configured)'}
+                      </span>
+                    </label>
+                  </div>
+                </form>
+
+                {searchError && <ErrorAlert error={searchError} onDismiss={() => setSearchError(null)} />}
+
+                {searchHits !== null && (
+                  <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1 thin-scroll">
+                    {searchHits.length === 0 ? (
+                      <p className="py-4 text-center text-xs text-slate-meta">
+                        No matching chunks found for &ldquo;{searchQuery}&rdquo;.
+                      </p>
+                    ) : (
+                      searchHits.map((hit, idx) => (
+                        <article
+                          key={`${hit.document_id}-${hit.page}-${hit.start}-${idx}`}
+                          className="rounded-xl border border-border-subtle bg-canvas/70 p-3.5 space-y-1.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span className="font-semibold text-navy">
+                              {hit.source}{' '}
+                              <span className="font-mono text-teal-dark">
+                                (doc #{hit.document_id}, p.{hit.page}, word {hit.start})
+                              </span>
+                            </span>
+                            <span className="rounded-full bg-subtle px-2 py-0.5 font-mono text-navy-muted tabular-nums">
+                              score {hit.score.toFixed(3)}
+                            </span>
+                          </div>
+                          <p className="text-xs leading-relaxed text-navy-muted whitespace-pre-wrap">
+                            {splitHighlightSegments(hit.text, searchQuery).map((seg, i) =>
+                              seg.isMatch ? (
+                                <mark key={i} className="rounded bg-[#FDE68A] px-0.5 text-navy">
+                                  {seg.text}
+                                </mark>
+                              ) : (
+                                <span key={i}>{seg.text}</span>
+                              ),
+                            )}
+                          </p>
+                        </article>
+                      ))
+                    )}
+                  </div>
+                )}
+              </section>
+
+              {/* Indexed documents list with Edit / Delete / View Pages */}
+              <section className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-editorial text-lg font-semibold text-navy">
+                    Indexed Documents ({filteredDocs.length})
+                  </h2>
+
+                  <div className="flex flex-wrap gap-1 text-[11px]">
+                    {(['all', 'notes', 'assignment', 'exam', 'syllabus'] as const).map((key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setKindFilter(key)}
+                        className={`rounded-md px-2 py-1 font-medium transition-colors ${
+                          kindFilter === key
+                            ? 'bg-navy text-canvas'
+                            : 'bg-canvas text-navy-muted hover:bg-subtle'
+                        }`}
+                      >
+                        {key === 'all' ? 'All' : KIND_LABELS[key]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {filteredDocs.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-border-strong bg-canvas px-4 py-8 text-center text-xs text-slate-meta">
+                    No documents indexed in this category yet.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {filteredDocs.map((doc) => {
+                      const isEditing = editingDocId === doc.id;
+                      const isDeleting = confirmDeleteId === doc.id;
+                      return (
+                        <div
+                          key={doc.id}
+                          className="rounded-xl border border-border-subtle bg-canvas/60 px-3.5 py-2.5 space-y-2"
+                        >
+                          {isEditing ? (
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              <span className="font-semibold text-navy">{doc.source}</span>
+                              <select
+                                aria-label="Edit document kind"
+                                value={editKind}
+                                onChange={(e) => setEditKind(e.target.value as DocumentKind)}
+                                className="rounded border border-border-strong bg-surface px-2 py-1 text-xs"
+                              >
+                                <option value="notes">Notes</option>
+                                <option value="assignment">Assignment</option>
+                                <option value="exam">Exam</option>
+                                <option value="syllabus">Syllabus</option>
+                              </select>
+                              <input
+                                type="number"
+                                aria-label="Edit document year"
+                                placeholder="Year"
+                                value={editYear}
+                                onChange={(e) => setEditYear(e.target.value)}
+                                className="w-20 rounded border border-border-strong bg-surface px-2 py-1 font-mono text-xs"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => void handleSaveDocEdit(doc.id)}
+                                className="rounded bg-teal px-2 py-1 text-canvas font-semibold inline-flex items-center gap-1"
+                              >
+                                <Check className="h-3 w-3" /> Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingDocId(null)}
+                                className="rounded bg-subtle px-2 py-1 text-navy-muted"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-mono text-[11px] text-slate-meta">
+                                    #{doc.id}
+                                  </span>
+                                  <span className="text-sm font-semibold text-navy truncate">
+                                    {doc.source}
+                                  </span>
+                                  <span
+                                    className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${KIND_STYLES[doc.kind]}`}
+                                  >
+                                    {KIND_LABELS[doc.kind]}
+                                  </span>
+                                  {doc.year && (
+                                    <span className="font-mono text-[11px] text-navy-muted">
+                                      {doc.year}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-meta font-mono tabular-nums">
+                                  <span>{doc.pages} pages</span>
+                                  <span>· {doc.chunks} chunks</span>
+                                  {doc.empty_pages.length > 0 && (
+                                    <span className="inline-flex items-center gap-1 font-sans text-amber-text">
+                                      <AlertTriangle className="h-3 w-3" />
+                                      Empty pages: {doc.empty_pages.join(', ')}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleOpenPages(doc)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-border-subtle bg-surface px-2 py-1 text-[11px] font-medium text-navy hover:border-teal"
+                                >
+                                  <BookOpen className="h-3 w-3" />
+                                  Pages
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Edit ${doc.source}`}
+                                  onClick={() => {
+                                    setEditingDocId(doc.id);
+                                    setEditKind(doc.kind);
+                                    setEditYear(doc.year !== null ? String(doc.year) : '');
+                                    setConfirmDeleteId(null);
+                                  }}
+                                  className="rounded p-1 text-slate-meta hover:bg-subtle hover:text-navy"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Delete ${doc.source}`}
+                                  onClick={() => {
+                                    setConfirmDeleteId(doc.id);
+                                    setEditingDocId(null);
+                                  }}
+                                  className="rounded p-1 text-slate-meta hover:bg-crimson-soft hover:text-crimson-text"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
                           )}
+
+                          {isDeleting && (
+                            <div className="flex items-center gap-2 border-t border-border-subtle pt-2 text-[11px]">
+                              <span className="text-crimson-text font-medium">
+                                Remove document #{doc.id}?
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteDoc(doc.id)}
+                                className="rounded bg-crimson-text px-2 py-0.5 font-semibold text-canvas"
+                              >
+                                Delete
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="rounded border border-border-strong bg-surface px-2 py-0.5 text-navy"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            </div>
+          </div>
+
+          {/* Extracted pages & chunks inspector */}
+          {viewingDoc && (
+            <section className="rounded-2xl border border-teal-border bg-surface p-5 shadow-[var(--shadow-card)] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-editorial text-lg font-semibold text-navy">
+                    Extracted Text &amp; Chunks: {viewingDoc.source} (#{viewingDoc.id})
+                  </h2>
+                  <p className="text-xs text-slate-meta">
+                    Stored page text and zero-based word-offset chunks from the backend.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewingDoc(null);
+                    setStoredPages([]);
+                  }}
+                  className="rounded-lg border border-border-subtle px-2.5 py-1 text-xs text-navy-muted hover:text-navy"
+                >
+                  Close
+                </button>
+              </div>
+
+              {loadingPages ? (
+                <div className="flex items-center gap-2 py-6 text-xs text-slate-meta">
+                  <Loader2 className="h-4 w-4 animate-spin text-teal" />
+                  Loading stored pages…
+                </div>
+              ) : (
+                <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1 thin-scroll">
+                  {storedPages.map((p) => {
+                    const isEmpty = !p.text.trim();
+                    const isChunksOpen = expandedPage === p.page;
+                    return (
+                      <article
+                        key={p.page}
+                        className={`rounded-xl border p-4 space-y-2 ${
+                          isEmpty
+                            ? 'border-amber-border bg-amber-soft/30'
+                            : 'border-border-subtle bg-canvas/60'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="rounded bg-navy px-2 py-0.5 font-mono text-[11px] font-semibold text-canvas">
+                            Page {p.page}
+                          </span>
+                          <div className="flex items-center gap-2 text-[11px]">
+                            {isEmpty && (
+                              <span className="text-amber-text font-medium">
+                                Blank page · OCR needed
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setExpandedPage(isChunksOpen ? null : p.page)}
+                              className="rounded border border-border-subtle bg-surface px-2 py-0.5 font-mono text-navy-muted hover:text-navy"
+                            >
+                              {isChunksOpen ? 'Hide' : 'Show'} {p.chunks.length} chunk
+                              {p.chunks.length === 1 ? '' : 's'}
+                            </button>
+                          </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-meta font-mono tabular-nums">
-                          <span>{doc.pages} pages</span>
-                          <span>· {doc.chunks} chunks</span>
-                          {doc.empty_pages.length > 0 && (
-                            <span className="inline-flex items-center gap-1 font-sans text-amber-text">
-                              <AlertTriangle className="h-3 w-3" />
-                              Empty pages (OCR needed): {doc.empty_pages.join(', ')}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
+                        {!isEmpty && (
+                          <pre className="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-navy">
+                            {p.text}
+                          </pre>
+                        )}
+
+                        {isChunksOpen && (
+                          <div className="space-y-1.5 border-t border-border-subtle pt-2">
+                            {p.chunks.map((chunk, ci) => (
+                              <div
+                                key={`${chunk.start}-${ci}`}
+                                className="rounded-lg border border-border-subtle bg-surface p-2.5 text-[11px]"
+                              >
+                                <span className="font-mono text-teal-dark font-semibold">
+                                  word offset {chunk.start}
+                                </span>
+                                <p className="mt-1 text-navy-muted whitespace-pre-wrap">
+                                  {chunk.text}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })}
                 </div>
               )}
             </section>
-          </div>
+          )}
         </div>
       )}
     </div>

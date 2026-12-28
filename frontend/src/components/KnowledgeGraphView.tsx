@@ -4,11 +4,18 @@ import {
   Maximize2,
   Plus,
   Route,
+  Trash2,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import { ApiError, fetchCourseGraph, upsertCourseGraph } from '../lib/api';
+import {
+  ApiError,
+  deleteCourseTopic,
+  fetchCourseGraph,
+  patchCourseTopic,
+  upsertCourseGraph,
+} from '../lib/api';
 import { CourseView, GraphNode, GraphResponse, MasteryProfile } from '../types/api';
 import { ErrorAlert } from './ErrorAlert';
 
@@ -18,6 +25,7 @@ interface KnowledgeGraphViewProps {
   graph: GraphResponse | null;
   mastery: MasteryProfile | null;
   onGraphUpdated: (next: GraphResponse) => void;
+  onRefreshGraphAndMastery: () => Promise<void>;
 }
 
 const NODE_W = 168;
@@ -54,7 +62,6 @@ function layoutGraph(graph: GraphResponse): {
     }
     depth.set(name, maxParent + 1);
   }
-
   for (const missing of graph.missing) {
     if (!depth.has(missing)) depth.set(missing, 0);
   }
@@ -76,25 +83,17 @@ function layoutGraph(graph: GraphResponse): {
 
   const nodes: PositionedNode[] = [];
   const byName = new Map<string, PositionedNode>();
-
   for (const layer of sortedLayers) {
     const names = layers.get(layer) ?? [];
     const colHeight = names.length * NODE_H + Math.max(0, names.length - 1) * ROW_GAP;
     const startY = (totalHeight - colHeight) / 2;
     const x = PAD + layer * (NODE_W + COL_GAP);
-
     names.forEach((name, idx) => {
-      const pos: PositionedNode = {
-        name,
-        x,
-        y: startY + idx * (NODE_H + ROW_GAP),
-        layer,
-      };
+      const pos: PositionedNode = { name, x, y: startY + idx * (NODE_H + ROW_GAP), layer };
       nodes.push(pos);
       byName.set(name, pos);
     });
   }
-
   return { nodes, byName, width: totalWidth, height: totalHeight };
 }
 
@@ -104,6 +103,7 @@ export function KnowledgeGraphView({
   graph,
   mastery,
   onGraphUpdated,
+  onRefreshGraphAndMastery,
 }: KnowledgeGraphViewProps) {
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const [pathTargets, setPathTargets] = useState<string[]>([]);
@@ -111,31 +111,31 @@ export function KnowledgeGraphView({
   const [graphError, setGraphError] = useState<ApiError | string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Add / upsert topic form
+  // Add new topic (upsert) vs edit existing topic (PATCH with rename + rationales)
+  const [editingOriginalName, setEditingOriginalName] = useState<string | null>(null);
   const [topicName, setTopicName] = useState('');
   const [topicReqs, setTopicReqs] = useState<string[]>([]);
+  const [topicReasons, setTopicReasons] = useState<Record<string, string>>({});
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
-  // Zoom & pan state
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const dragRef = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
 
   const layout = useMemo(() => (graph ? layoutGraph(graph) : null), [graph]);
-
   const missingSet = new Set(graph?.missing ?? []);
   const pathSet = new Set(activePath);
   const pathEdges = useMemo(() => {
     const set = new Set<string>();
     if (!graph || activePath.length === 0) return set;
     for (const [from, to] of graph.edges) {
-      if (pathSet.has(from) && pathSet.has(to)) {
-        set.add(`${from}->${to}`);
-      }
+      if (pathSet.has(from) && pathSet.has(to)) set.add(`${from}->${to}`);
     }
     return set;
   }, [graph, activePath, pathSet]);
 
   const selectedNode = graph?.nodes.find((n) => n.name === selectedName) ?? null;
+  const selectedReasons = (selectedNode && graph?.reasons?.[selectedNode.name]) || {};
   const dependentsOfSelected = useMemo(() => {
     if (!graph || !selectedName) return [];
     return graph.edges.filter(([from]) => from === selectedName).map(([, to]) => to);
@@ -160,7 +160,14 @@ export function KnowledgeGraphView({
     }
   };
 
-  const handleUpsertTopic = async (e: React.FormEvent) => {
+  const resetForm = () => {
+    setEditingOriginalName(null);
+    setTopicName('');
+    setTopicReqs([]);
+    setTopicReasons({});
+  };
+
+  const handleSaveTopic = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!course) return;
     const trimmed = topicName.trim();
@@ -171,23 +178,60 @@ export function KnowledgeGraphView({
     setIsSaving(true);
     setGraphError(null);
     try {
-      const updatedNode: GraphNode = { name: trimmed, requires: topicReqs };
-      const existingOthers = (graph?.nodes ?? []).filter((n) => n.name !== trimmed);
-      const next = await upsertCourseGraph(course.id, [...existingOthers, updatedNode]);
-      onGraphUpdated(next);
-      setTopicName('');
-      setTopicReqs([]);
-      setSelectedName(trimmed);
+      const cleanReasons: Record<string, string> = {};
+      for (const req of topicReqs) {
+        const note = topicReasons[req]?.trim();
+        if (note) cleanReasons[req] = note;
+      }
+
+      if (editingOriginalName) {
+        const next = await patchCourseTopic(course.id, editingOriginalName, {
+          name: trimmed,
+          requires: topicReqs,
+          reasons: cleanReasons,
+        });
+        onGraphUpdated(next);
+        setSelectedName(trimmed);
+        await onRefreshGraphAndMastery();
+      } else {
+        const updatedNode: GraphNode = { name: trimmed, requires: topicReqs };
+        const existingOthers = (graph?.nodes ?? []).filter((n) => n.name !== trimmed);
+        let next = await upsertCourseGraph(course.id, [...existingOthers, updatedNode]);
+        if (Object.keys(cleanReasons).length > 0) {
+          next = await patchCourseTopic(course.id, trimmed, { reasons: cleanReasons });
+        }
+        onGraphUpdated(next);
+        setSelectedName(trimmed);
+      }
+      resetForm();
     } catch (err) {
-      setGraphError(err instanceof ApiError ? err : 'Failed to update graph.');
+      setGraphError(err instanceof ApiError ? err : 'Failed to save topic.');
     } finally {
       setIsSaving(false);
     }
   };
 
+  const handleDeleteSelected = async () => {
+    if (!course || !selectedNode) return;
+    setGraphError(null);
+    try {
+      await deleteCourseTopic(course.id, selectedNode.name);
+      setConfirmDelete(false);
+      setSelectedName(null);
+      if (editingOriginalName === selectedNode.name) resetForm();
+      await onRefreshGraphAndMastery();
+    } catch (err) {
+      setConfirmDelete(false);
+      setGraphError(err instanceof ApiError ? err : 'Could not delete topic.');
+    }
+  };
+
   const handleEditSelected = (node: GraphNode) => {
+    setEditingOriginalName(node.name);
     setTopicName(node.name);
     setTopicReqs([...node.requires]);
+    setTopicReasons({ ...(graph?.reasons?.[node.name] ?? {}) });
+    setConfirmDelete(false);
   };
 
   const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -195,7 +239,6 @@ export function KnowledgeGraphView({
     dragRef.current = { x: e.clientX, y: e.clientY, startX: pan.x, startY: pan.y };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
-
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     if (!dragRef.current) return;
     setPan({
@@ -203,14 +246,8 @@ export function KnowledgeGraphView({
       y: dragRef.current.startY + (e.clientY - dragRef.current.y),
     });
   };
-
   const handlePointerUp = () => {
     dragRef.current = null;
-  };
-
-  const resetView = () => {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
   };
 
   const nodeStyle = (name: string) => {
@@ -237,8 +274,8 @@ export function KnowledgeGraphView({
       <div>
         <h1 className="font-editorial text-2xl font-semibold text-navy">Knowledge Graph</h1>
         <p className="text-xs text-slate-meta">
-          Interactive prerequisite map with zoom, pan, mastery status, missing references, and
-          target learning paths backed by <span className="font-mono">/api/courses/&#123;c&#125;/graph</span>.
+          Interactive prerequisite DAG with zoom/pan, rename/delete (<span className="font-mono">PATCH/DELETE</span>),
+          prerequisite rationales, and personalized learning paths.
         </p>
       </div>
 
@@ -250,7 +287,7 @@ export function KnowledgeGraphView({
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
-          {/* Interactive SVG canvas */}
+          {/* Interactive SVG Canvas */}
           <div className="rounded-2xl border border-border-subtle bg-surface shadow-[var(--shadow-card)] lg:col-span-8 overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-canvas px-4 py-2.5">
               <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-meta">
@@ -290,7 +327,10 @@ export function KnowledgeGraphView({
                 </button>
                 <button
                   type="button"
-                  onClick={resetView}
+                  onClick={() => {
+                    setZoom(1);
+                    setPan({ x: 0, y: 0 });
+                  }}
                   aria-label="Reset zoom and pan"
                   className="ml-1 rounded-md border border-border-subtle bg-surface p-1 text-navy-muted hover:text-navy"
                 >
@@ -319,32 +359,15 @@ export function KnowledgeGraphView({
                   }}
                 >
                   <defs>
-                    <marker
-                      id="arrow-default"
-                      viewBox="0 0 10 10"
-                      refX="9"
-                      refY="5"
-                      markerWidth="6"
-                      markerHeight="6"
-                      orient="auto-start-reverse"
-                    >
+                    <marker id="arrow-default" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                       <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8" />
                     </marker>
-                    <marker
-                      id="arrow-active"
-                      viewBox="0 0 10 10"
-                      refX="9"
-                      refY="5"
-                      markerWidth="6"
-                      markerHeight="6"
-                      orient="auto-start-reverse"
-                    >
+                    <marker id="arrow-active" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                       <path d="M 0 0 L 10 5 L 0 10 z" fill="#0d7c7b" />
                     </marker>
                   </defs>
 
                   <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
-                    {/* Edges */}
                     {(graph?.edges ?? []).map(([from, to]) => {
                       const src = layout.byName.get(from);
                       const dst = layout.byName.get(to);
@@ -354,6 +377,7 @@ export function KnowledgeGraphView({
                       const x2 = dst.x;
                       const y2 = dst.y + NODE_H / 2;
                       const cx = (x1 + x2) / 2;
+                      const reason = graph?.reasons?.[to]?.[from];
                       const highlighted =
                         pathEdges.has(`${from}->${to}`) ||
                         from === selectedName ||
@@ -367,16 +391,16 @@ export function KnowledgeGraphView({
                           stroke={highlighted ? '#0d7c7b' : '#cbd5e1'}
                           strokeWidth={highlighted ? 2.5 : 1.5}
                           markerEnd={highlighted ? 'url(#arrow-active)' : 'url(#arrow-default)'}
-                        />
+                        >
+                          {reason && <title>{`${from} → ${to}: ${reason}`}</title>}
+                        </path>
                       );
                     })}
 
-                    {/* Nodes */}
                     {layout.nodes.map((node) => {
                       const style = nodeStyle(node.name);
                       const isSelected = selectedName === node.name;
                       const isOnPath = pathSet.has(node.name);
-
                       return (
                         <g
                           key={node.name}
@@ -385,7 +409,10 @@ export function KnowledgeGraphView({
                           tabIndex={0}
                           aria-label={`${node.name} (${style.tag})`}
                           className="cursor-pointer outline-none"
-                          onClick={() => setSelectedName(isSelected ? null : node.name)}
+                          onClick={() => {
+                            setSelectedName(isSelected ? null : node.name);
+                            setConfirmDelete(false);
+                          }}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter' || e.key === ' ') {
                               e.preventDefault();
@@ -403,22 +430,10 @@ export function KnowledgeGraphView({
                             stroke={isSelected || isOnPath ? '#0f2038' : style.stroke}
                             strokeWidth={isSelected ? 2.5 : isOnPath ? 2 : 1.4}
                           />
-                          <text
-                            x={node.x + 10}
-                            y={node.y + 23}
-                            fontSize={11.5}
-                            fontWeight={600}
-                            fill={style.text}
-                          >
+                          <text x={node.x + 10} y={node.y + 23} fontSize={11.5} fontWeight={600} fill={style.text}>
                             {node.name.length > 20 ? `${node.name.slice(0, 19)}…` : node.name}
                           </text>
-                          <text
-                            x={node.x + 10}
-                            y={node.y + 42}
-                            fontSize={10}
-                            fontFamily="JetBrains Mono, monospace"
-                            fill="#43556d"
-                          >
+                          <text x={node.x + 10} y={node.y + 42} fontSize={10} fontFamily="JetBrains Mono, monospace" fill="#43556d">
                             {isOnPath ? `PATH · ${style.tag}` : style.tag}
                           </text>
                         </g>
@@ -429,7 +444,6 @@ export function KnowledgeGraphView({
               </div>
             )}
 
-            {/* Topological order & active learning path footer */}
             {graph && graph.order.length > 0 && (
               <div className="border-t border-border-subtle bg-canvas px-4 py-3 space-y-2 text-xs">
                 {graph.missing.length > 0 && (
@@ -457,9 +471,8 @@ export function KnowledgeGraphView({
             )}
           </div>
 
-          {/* Right side: inspector, pathfinder & upsert editor */}
+          {/* Inspector, learning path & edit form */}
           <div className="space-y-4 lg:col-span-4">
-            {/* Learning Path Finder */}
             <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-[var(--shadow-card)] space-y-3">
               <div className="flex items-center gap-2">
                 <Route className="h-4 w-4 text-teal" />
@@ -467,11 +480,6 @@ export function KnowledgeGraphView({
                   Personalized Learning Path
                 </h2>
               </div>
-              <p className="text-[11px] text-slate-meta">
-                Select target topic(s) to query prerequisites not yet mastered (≥80% BKT) for{' '}
-                <span className="font-mono">{studentId || 'default'}</span>.
-              </p>
-
               <div className="flex flex-wrap gap-1.5">
                 {(graph?.nodes ?? []).map((n) => {
                   const active = pathTargets.includes(n.name);
@@ -485,7 +493,7 @@ export function KnowledgeGraphView({
                           : [...pathTargets, n.name];
                         void handleLoadPath(next);
                       }}
-                      className={`rounded-full border px-2.5 py-0.5 text-[11px] transition-colors ${
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] ${
                         active
                           ? 'border-navy bg-navy text-canvas font-medium'
                           : 'border-border-subtle bg-canvas text-navy-muted hover:bg-subtle'
@@ -496,7 +504,6 @@ export function KnowledgeGraphView({
                   );
                 })}
               </div>
-
               {pathTargets.length > 0 && (
                 <div className="rounded-xl border border-teal-border bg-teal-soft/60 px-3 py-2 text-xs text-navy">
                   {activePath.length === 0 ? (
@@ -513,25 +520,72 @@ export function KnowledgeGraphView({
               )}
             </section>
 
-            {/* Selected Node Dependency Inspector */}
             {selectedNode && (
               <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-[var(--shadow-card)] space-y-2.5 text-xs">
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="text-sm font-semibold text-navy">{selectedNode.name}</h3>
-                  <button
-                    type="button"
-                    onClick={() => handleEditSelected(selectedNode)}
-                    className="rounded-md bg-subtle px-2 py-0.5 text-[11px] font-medium text-navy hover:bg-subtle-hover"
-                  >
-                    Edit
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleEditSelected(selectedNode)}
+                      className="rounded-md bg-subtle px-2 py-0.5 text-[11px] font-medium text-navy hover:bg-subtle-hover"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete ${selectedNode.name}`}
+                      onClick={() => setConfirmDelete((v) => !v)}
+                      className="rounded-md p-1 text-slate-meta hover:bg-crimson-soft hover:text-crimson-text"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
+
+                {confirmDelete && (
+                  <div className="rounded-lg border border-crimson-border bg-crimson-soft/60 p-2.5 space-y-1.5">
+                    <p className="text-[11px] text-crimson-text font-medium">
+                      Delete &ldquo;{selectedNode.name}&rdquo;? Returns HTTP 409 if used by dependents,
+                      plans, or attempts.
+                    </p>
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteSelected()}
+                        className="rounded bg-crimson-text px-2 py-0.5 text-[11px] font-semibold text-canvas"
+                      >
+                        Confirm Delete
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete(false)}
+                        className="rounded border border-border-strong bg-surface px-2 py-0.5 text-[11px]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <p className="text-navy-muted">
                   <strong>Direct prerequisites:</strong>{' '}
                   {selectedNode.requires.length > 0 ? selectedNode.requires.join(', ') : 'None'}
                 </p>
+
+                {selectedNode.requires.length > 0 && (
+                  <ul className="space-y-1 rounded-lg bg-canvas p-2.5 text-[11px]">
+                    {selectedNode.requires.map((req) => (
+                      <li key={req} className="text-navy-muted">
+                        <strong className="text-navy">{req}:</strong>{' '}
+                        {selectedReasons[req] ? selectedReasons[req] : 'No rationale recorded.'}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
                 <p className="text-navy-muted">
-                  <strong>Full prerequisite closure:</strong>{' '}
+                  <strong>Full closure:</strong>{' '}
                   {(graph?.closure[selectedNode.name] ?? []).length > 0
                     ? graph?.closure[selectedNode.name].join(', ')
                     : 'None'}
@@ -543,17 +597,29 @@ export function KnowledgeGraphView({
               </section>
             )}
 
-            {/* Add / Upsert Topic Form */}
+            {/* Add or PATCH Topic Form */}
             <form
-              onSubmit={(e) => void handleUpsertTopic(e)}
+              onSubmit={(e) => void handleSaveTopic(e)}
               className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-[var(--shadow-card)] space-y-3"
             >
-              <h2 className="font-editorial text-base font-semibold text-navy">
-                Add or Update Topic
-              </h2>
+              <div className="flex items-center justify-between">
+                <h2 className="font-editorial text-base font-semibold text-navy">
+                  {editingOriginalName ? `Edit "${editingOriginalName}"` : 'Add Topic'}
+                </h2>
+                {editingOriginalName && (
+                  <button
+                    type="button"
+                    onClick={resetForm}
+                    className="text-[11px] font-medium text-navy-muted hover:text-navy"
+                  >
+                    Cancel edit
+                  </button>
+                )}
+              </div>
+
               <div>
                 <label htmlFor="graph-topic-name" className="block text-[11px] font-semibold text-navy-muted mb-1">
-                  Topic name (upsert by name)
+                  Topic name
                 </label>
                 <input
                   id="graph-topic-name"
@@ -566,14 +632,16 @@ export function KnowledgeGraphView({
                 />
               </div>
 
-              {(graph?.nodes ?? []).some((n) => n.name !== topicName.trim()) && (
-                <div>
-                  <span className="block text-[11px] font-semibold text-navy-muted mb-1.5">
-                    Prerequisites (replaces existing list)
+              {(graph?.nodes ?? []).some(
+                (n) => n.name !== (editingOriginalName ?? topicName.trim()),
+              ) && (
+                <div className="space-y-2">
+                  <span className="block text-[11px] font-semibold text-navy-muted">
+                    Prerequisites
                   </span>
-                  <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto thin-scroll">
+                  <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto thin-scroll">
                     {(graph?.nodes ?? [])
-                      .filter((n) => n.name !== topicName.trim())
+                      .filter((n) => n.name !== (editingOriginalName ?? topicName.trim()))
                       .map((n) => {
                         const selected = topicReqs.includes(n.name);
                         return (
@@ -598,6 +666,27 @@ export function KnowledgeGraphView({
                         );
                       })}
                   </div>
+
+                  {topicReqs.length > 0 && (
+                    <div className="space-y-1.5 pt-1">
+                      <span className="block text-[11px] font-semibold text-navy-muted">
+                        Prerequisite rationales (optional)
+                      </span>
+                      {topicReqs.map((req) => (
+                        <input
+                          key={req}
+                          type="text"
+                          maxLength={500}
+                          placeholder={`Why ${req} is required…`}
+                          value={topicReasons[req] ?? ''}
+                          onChange={(e) =>
+                            setTopicReasons((prev) => ({ ...prev, [req]: e.target.value }))
+                          }
+                          className="w-full rounded-lg border border-border-subtle bg-canvas px-2.5 py-1 text-[11px] text-navy"
+                        />
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -607,7 +696,11 @@ export function KnowledgeGraphView({
                 className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-teal px-3.5 py-2 text-xs font-semibold text-canvas hover:bg-teal-dark disabled:opacity-60"
               >
                 <Plus className="h-3.5 w-3.5" />
-                {isSaving ? 'Saving…' : 'Save Topic to Graph'}
+                {isSaving
+                  ? 'Saving…'
+                  : editingOriginalName
+                    ? 'Save Topic Changes'
+                    : 'Save Topic to Graph'}
               </button>
             </form>
           </div>

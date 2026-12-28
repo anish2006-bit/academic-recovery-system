@@ -6,6 +6,7 @@ interface CourseContextBarProps {
   courses: CourseView[];
   activeCourseId: number | null;
   studentId: string;
+  students: string[];
   onSelectCourse: (courseId: number) => void;
   onStudentIdChange: (studentId: string) => void;
   onCreateCourse: (name: string) => Promise<void>;
@@ -16,6 +17,7 @@ export function CourseContextBar({
   courses,
   activeCourseId,
   studentId,
+  students,
   onSelectCourse,
   onStudentIdChange,
   onCreateCourse,
@@ -88,17 +90,26 @@ export function CourseContextBar({
           <input
             id="student-id-input"
             type="text"
+            list="saved-student-profiles"
             maxLength={100}
             value={studentId}
             onChange={(e) => onStudentIdChange(e.target.value)}
             placeholder="student-1"
-            className="w-32 sm:w-36 rounded-lg border border-border-subtle bg-canvas px-2.5 py-1 font-mono text-xs text-navy focus:border-teal focus:bg-surface"
+            className="w-32 sm:w-40 rounded-lg border border-border-subtle bg-canvas px-2.5 py-1 font-mono text-xs text-navy focus:border-teal focus:bg-surface"
           />
+          <datalist id="saved-student-profiles">
+            {students.map((id) => (
+              <option key={id} value={id} />
+            ))}
+          </datalist>
         </div>
       </div>
 
       {showNew && (
-        <form onSubmit={(e) => void handleSubmit(e)} className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-border-subtle pt-2.5">
+        <form
+          onSubmit={(e) => void handleSubmit(e)}
+          className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-border-subtle pt-2.5"
+        >
           <input
             type="text"
             maxLength={100}

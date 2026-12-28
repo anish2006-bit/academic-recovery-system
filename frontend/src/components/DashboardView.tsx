@@ -2,21 +2,27 @@ import {
   AlertTriangle,
   ArrowRight,
   CalendarClock,
+  Check,
   Clock,
   FileText,
   GitBranch,
+  Pencil,
   Plus,
   Target,
+  Trash2,
+  X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { formatDuration, formatMinuteWindow } from '../lib/format';
 import {
   ActiveTab,
+  CoursePatch,
   CourseView,
   DocumentView,
   GraphResponse,
   MasteryProfile,
   PlanChangeResponse,
+  SavedPlan,
 } from '../types/api';
 
 interface DashboardViewProps {
@@ -26,21 +32,34 @@ interface DashboardViewProps {
   graph: GraphResponse | null;
   mastery: MasteryProfile | null;
   activePlan: PlanChangeResponse | null;
+  savedPlans: SavedPlan[];
   availableMinutes: number;
-  examDate: string;
-  onExamDateChange: (dateStr: string) => void;
   onSelectCourse: (id: number) => void;
   onCreateCourse: (name: string) => Promise<void>;
+  onUpdateCourse: (id: number, patch: CoursePatch) => Promise<void>;
+  onDeleteCourse: (id: number) => Promise<void>;
+  onOpenSavedPlan: (plan: SavedPlan) => Promise<void>;
+  onApplyDailyBudget: (minutes: number) => void;
   onNavigate: (tab: ActiveTab) => void;
 }
 
-function daysUntilExam(isoDate: string): number | null {
-  if (!isoDate) return null;
-  const target = new Date(`${isoDate}T09:00:00`);
-  if (Number.isNaN(target.getTime())) return null;
-  const now = new Date();
-  const diffMs = target.getTime() - now.getTime();
-  return Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+function toLocalDatetimeInput(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function computeCountdownLabel(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const target = new Date(iso);
+  if (Number.isNaN(target.getTime())) return '—';
+  const diffMs = target.getTime() - Date.now();
+  const absDays = Math.floor(Math.abs(diffMs) / (1000 * 60 * 60 * 24));
+  const absHours = Math.floor((Math.abs(diffMs) % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+  if (diffMs < 0) return `${absDays}d past`;
+  return absDays > 0 ? `${absDays}d ${absHours}h` : `${absHours}h`;
 }
 
 export function DashboardView({
@@ -50,15 +69,37 @@ export function DashboardView({
   graph,
   mastery,
   activePlan,
+  savedPlans,
   availableMinutes,
-  examDate,
-  onExamDateChange,
   onSelectCourse,
   onCreateCourse,
+  onUpdateCourse,
+  onDeleteCourse,
+  onOpenSavedPlan,
+  onApplyDailyBudget,
   onNavigate,
 }: DashboardViewProps) {
   const [newCourseName, setNewCourseName] = useState('');
   const [creating, setCreating] = useState(false);
+
+  const [examInput, setExamInput] = useState('');
+  const [dailyInput, setDailyInput] = useState('');
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
+
+  const [editingCourseId, setEditingCourseId] = useState<number | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+
+  useEffect(() => {
+    setExamInput(toLocalDatetimeInput(activeCourse?.exam_at));
+    setDailyInput(
+      activeCourse?.daily_minutes !== null && activeCourse?.daily_minutes !== undefined
+        ? String(activeCourse.daily_minutes)
+        : '',
+    );
+    setSettingsMessage(null);
+  }, [activeCourse?.id, activeCourse?.exam_at, activeCourse?.daily_minutes]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,7 +114,32 @@ export function DashboardView({
     }
   };
 
-  const daysLeft = daysUntilExam(examDate);
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeCourse) return;
+    setSavingSettings(true);
+    setSettingsMessage(null);
+    try {
+      const examIso = examInput.trim() ? new Date(examInput).toISOString() : null;
+      const dailyVal = dailyInput.trim() ? Number(dailyInput) : null;
+      await onUpdateCourse(activeCourse.id, {
+        exam_at: examIso,
+        daily_minutes: dailyVal,
+      });
+      setSettingsMessage('Saved to course settings.');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleRenameSubmit = async (id: number) => {
+    const trimmed = renameValue.trim();
+    if (!trimmed) return;
+    await onUpdateCourse(id, { name: trimmed });
+    setEditingCourseId(null);
+    setRenameValue('');
+  };
+
   const topicNames = graph?.nodes.map((n) => n.name) ?? [];
   const masteryEntries = mastery ? Object.entries(mastery.topics) : [];
   const masteredCount = masteryEntries.filter(([, est]) => est.bkt >= 0.8).length;
@@ -121,8 +187,8 @@ export function DashboardView({
                 </h1>
                 <p className="text-sm text-canvas/75 max-w-xl leading-relaxed">
                   {activeCourse
-                    ? 'Add topics in Knowledge Graph, record diagnostic outcomes, then run the optimizer in Study Planner to generate a persistent schedule.'
-                    : 'Courses persist locally in SQLite on port 8001, keeping documents, prerequisite graphs, PYQ counts, mastery history, and recovery revisions organized together.'}
+                    ? 'Add topics in Knowledge Graph, record diagnostics, and run the optimizer in Study Planner to save a recovery schedule.'
+                    : 'Courses persist locally in SQLite on port 8002 with exam dates, daily budgets, documents, prerequisite graphs, PYQ counts, mastery records, and saved plans.'}
                 </p>
               </>
             )}
@@ -151,72 +217,99 @@ export function DashboardView({
               className="inline-flex items-center gap-1.5 rounded-lg bg-canvas/12 px-3.5 py-2 text-xs font-semibold text-canvas hover:bg-canvas/20"
             >
               <Target className="h-3.5 w-3.5" />
-              Log Diagnostic
+              Diagnostics
             </button>
           </div>
         </div>
 
-        {/* Countdown & Time Budget */}
-        <div className="rounded-2xl border border-border-subtle bg-surface p-6 shadow-[var(--shadow-card)] lg:col-span-5 space-y-4">
+        {/* Persistent Exam Countdown & Daily Study Budget */}
+        <form
+          onSubmit={(e) => void handleSaveSettings(e)}
+          className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] lg:col-span-5 space-y-3.5"
+        >
           <div className="flex items-start justify-between gap-3">
             <div>
               <span className="text-xs font-semibold uppercase tracking-wider text-teal-dark">
                 Exam Countdown
               </span>
               <p className="mt-1 font-mono text-3xl font-semibold text-navy tabular-nums">
-                {daysLeft === null
-                  ? '—'
-                  : daysLeft < 0
-                    ? `${Math.abs(daysLeft)}d past`
-                    : `${daysLeft}d`}
+                {computeCountdownLabel(activeCourse?.exam_at)}
               </p>
               <p className="text-[11px] text-slate-meta">
-                Local reminder only (not stored on backend yet)
+                Persisted on course record via API
               </p>
             </div>
-            <input
-              type="date"
-              aria-label="Exam date reminder"
-              value={examDate}
-              onChange={(e) => onExamDateChange(e.target.value)}
-              className="rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-xs text-navy focus:border-teal focus:bg-surface"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 pt-1">
-            <div className="rounded-xl border border-border-subtle bg-canvas p-3">
-              <span className="flex items-center gap-1 text-[11px] font-medium text-slate-meta">
-                <Clock className="h-3 w-3 text-teal" />
-                Preparation Window
-              </span>
-              <p className="mt-1 font-mono text-lg font-semibold text-navy tabular-nums">
-                {formatDuration(activePlan ? activePlan.remaining : availableMinutes)}
-              </p>
-            </div>
-            <div className="rounded-xl border border-border-subtle bg-canvas p-3">
-              <span className="block text-[11px] font-medium text-slate-meta">
-                Session Progress
-              </span>
-              <p className="mt-1 font-mono text-lg font-semibold text-navy tabular-nums">
-                {progressTotal > 0 ? `${progressPct}%` : '—'}
-              </p>
-            </div>
-          </div>
-
-          {progressTotal > 0 && (
-            <div className="space-y-1">
-              <div className="h-2 w-full rounded-full bg-border-subtle overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-teal transition-all"
-                  style={{ width: `${progressPct}%` }}
-                />
+            {progressTotal > 0 && (
+              <div className="text-right">
+                <span className="text-[11px] font-medium text-slate-meta">Progress</span>
+                <p className="font-mono text-xl font-semibold text-teal-dark tabular-nums">
+                  {progressPct}%
+                </p>
               </div>
-              <p className="text-[11px] text-slate-meta font-mono tabular-nums">
-                {completedSessions.length} completed · {pendingSessions.length} pending
-              </p>
+            )}
+          </div>
+
+          {activeCourse && (
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <label className="block space-y-1 text-[11px] text-navy-muted">
+                  <span className="font-semibold">Exam date &amp; time</span>
+                  <input
+                    type="datetime-local"
+                    value={examInput}
+                    onChange={(e) => setExamInput(e.target.value)}
+                    className="w-full rounded-lg border border-border-subtle bg-canvas px-2 py-1.5 text-xs text-navy focus:border-teal focus:bg-surface"
+                  />
+                </label>
+                <label className="block space-y-1 text-[11px] text-navy-muted">
+                  <span className="font-semibold">Daily budget (min)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={1440}
+                    value={dailyInput}
+                    onChange={(e) => setDailyInput(e.target.value)}
+                    placeholder="90"
+                    className="w-full rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 font-mono text-xs text-navy tabular-nums focus:border-teal focus:bg-surface"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={savingSettings}
+                  className="rounded-lg bg-navy px-3 py-1.5 text-xs font-semibold text-canvas hover:bg-navy-soft disabled:opacity-60"
+                >
+                  {savingSettings ? 'Saving…' : 'Save Settings'}
+                </button>
+                {activeCourse.daily_minutes !== null &&
+                  activeCourse.daily_minutes !== undefined && (
+                    <button
+                      type="button"
+                      onClick={() => onApplyDailyBudget(activeCourse.daily_minutes!)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-teal-border bg-teal-soft px-2.5 py-1.5 text-[11px] font-semibold text-teal-dark hover:bg-teal-border/50"
+                    >
+                      <Clock className="h-3 w-3" />
+                      Use {formatDuration(activeCourse.daily_minutes)} in planner
+                    </button>
+                  )}
+                {settingsMessage && (
+                  <span className="text-[11px] font-medium text-emerald-text">
+                    {settingsMessage}
+                  </span>
+                )}
+              </div>
             </div>
           )}
-        </div>
+
+          {!activeCourse && (
+            <p className="text-xs text-slate-meta">
+              Current planner window: {formatDuration(availableMinutes)}. Select a course to store
+              an exam date and daily budget.
+            </p>
+          )}
+        </form>
       </div>
 
       {/* KPI Strip */}
@@ -291,45 +384,80 @@ export function DashboardView({
 
       {/* Main 2-column grid */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Upcoming sessions + Weak topic recommendations */}
         <div className="space-y-5 lg:col-span-7">
+          {/* Saved Plans */}
           <section className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="font-editorial text-lg font-semibold text-navy">
-                Upcoming Study Sessions
+                Saved Study Plans ({savedPlans.length})
               </h2>
               <button
                 type="button"
                 onClick={() => onNavigate('planner')}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-teal-dark hover:underline"
               >
-                Manage plan <ArrowRight className="h-3.5 w-3.5" />
+                New plan <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>
 
-            {pendingSessions.length === 0 ? (
+            {savedPlans.length === 0 ? (
               <p className="rounded-xl border border-dashed border-border-strong bg-canvas px-4 py-6 text-center text-xs text-slate-meta">
-                No pending sessions for this course. Run the optimizer in Study Planner to create one.
+                No saved plans found for this course and student yet.
               </p>
             ) : (
-              <ul className="divide-y divide-border-subtle">
-                {pendingSessions.slice(0, 5).map((entry, idx) => (
-                  <li key={entry.id} className="flex items-center justify-between gap-3 py-2.5">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-subtle font-mono text-[11px] font-semibold text-navy">
-                        {idx + 1}
-                      </span>
-                      <span className="text-sm font-medium text-navy truncate">{entry.topic}</span>
+              <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1 thin-scroll">
+                {savedPlans.map((saved) => {
+                  const isCurrent = saved.plan_id === activePlan?.plan_id;
+                  const pendingCount = saved.latest.after.filter((e) => e.status === 'pending').length;
+                  return (
+                    <div
+                      key={saved.plan_id}
+                      className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
+                        isCurrent
+                          ? 'border-teal bg-teal-soft/50'
+                          : 'border-border-subtle bg-canvas/60'
+                      }`}
+                    >
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-semibold text-navy">
+                            Plan #{saved.plan_id}
+                          </span>
+                          <span className="rounded-full bg-subtle px-2 py-0.5 font-mono text-[10px] uppercase text-navy-muted">
+                            {saved.algorithm}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              saved.status === 'completed'
+                                ? 'bg-emerald-soft text-emerald-text'
+                                : saved.status === 'active'
+                                  ? 'bg-teal-soft text-teal-dark'
+                                  : 'bg-amber-soft text-amber-text'
+                            }`}
+                          >
+                            {saved.status}
+                          </span>
+                        </div>
+                        <p className="font-mono text-[11px] text-slate-meta tabular-nums">
+                          {pendingCount} pending · {saved.latest.remaining}m remaining · utility{' '}
+                          {saved.latest.allocation.utility.toFixed(2)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void onOpenSavedPlan(saved)}
+                        className="rounded-lg border border-border-strong bg-surface px-2.5 py-1 text-[11px] font-semibold text-navy hover:bg-subtle"
+                      >
+                        {isCurrent ? 'Open' : 'Load'}
+                      </button>
                     </div>
-                    <span className="shrink-0 font-mono text-xs text-navy-muted tabular-nums">
-                      {formatMinuteWindow(entry.start, entry.minutes)} ({entry.minutes}m)
-                    </span>
-                  </li>
-                ))}
-              </ul>
+                  );
+                })}
+              </div>
             )}
           </section>
 
+          {/* Weak topic recommendations */}
           <section className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="font-editorial text-lg font-semibold text-navy">
@@ -347,8 +475,8 @@ export function DashboardView({
             {weakTopics.length === 0 ? (
               <p className="rounded-xl border border-dashed border-border-strong bg-canvas px-4 py-6 text-center text-xs text-slate-meta">
                 {masteryEntries.length === 0
-                  ? 'No diagnostic assessments recorded yet. Unassessed topics are absent until you log an attempt.'
-                  : 'No assessed topics are currently flagged weak by the backend model.'}
+                  ? 'No diagnostic assessments recorded yet.'
+                  : 'No assessed topics are currently flagged weak.'}
               </p>
             ) : (
               <div className="space-y-2">
@@ -374,7 +502,7 @@ export function DashboardView({
           </section>
         </div>
 
-        {/* Course Management + Mastery Overview */}
+        {/* Courses management (rename & delete) + Mastery Snapshot */}
         <div className="space-y-5 lg:col-span-5">
           <section className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] space-y-3">
             <h2 className="font-editorial text-lg font-semibold text-navy">Courses</h2>
@@ -383,30 +511,123 @@ export function DashboardView({
                 No courses in SQLite yet. Create your first course below.
               </p>
             ) : (
-              <ul className="space-y-1.5">
+              <ul className="space-y-2">
                 {courses.map((course) => {
                   const selected = course.id === activeCourse?.id;
+                  const isEditing = editingCourseId === course.id;
+                  const isConfirmingDelete = confirmDeleteId === course.id;
                   return (
-                    <li key={course.id}>
-                      <button
-                        type="button"
-                        onClick={() => onSelectCourse(course.id)}
-                        className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-2 text-left text-sm transition-colors ${
-                          selected
-                            ? 'border-teal bg-teal-soft font-semibold text-navy'
-                            : 'border-border-subtle bg-canvas text-navy-muted hover:bg-subtle hover:text-navy'
-                        }`}
-                      >
-                        <span className="truncate">{course.name}</span>
-                        <span className="font-mono text-[11px] text-slate-meta">#{course.id}</span>
-                      </button>
+                    <li
+                      key={course.id}
+                      className={`rounded-xl border px-3 py-2 text-xs ${
+                        selected
+                          ? 'border-teal bg-teal-soft/60'
+                          : 'border-border-subtle bg-canvas/70'
+                      }`}
+                    >
+                      {isEditing ? (
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            maxLength={100}
+                            value={renameValue}
+                            onChange={(e) => setRenameValue(e.target.value)}
+                            className="flex-1 min-w-0 rounded border border-teal bg-surface px-2 py-1 text-xs text-navy"
+                          />
+                          <button
+                            type="button"
+                            aria-label="Save rename"
+                            onClick={() => void handleRenameSubmit(course.id)}
+                            className="rounded bg-teal p-1 text-canvas"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Cancel rename"
+                            onClick={() => setEditingCourseId(null)}
+                            className="rounded bg-subtle p-1 text-navy-muted"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ) : isConfirmingDelete ? (
+                        <div className="space-y-1.5">
+                          <p className="text-[11px] font-medium text-crimson-text">
+                            Permanently delete &ldquo;{course.name}&rdquo; and all linked data?
+                          </p>
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmDeleteId(null);
+                                void onDeleteCourse(course.id);
+                              }}
+                              className="rounded bg-crimson-text px-2.5 py-1 text-[11px] font-semibold text-canvas"
+                            >
+                              Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="rounded border border-border-strong bg-surface px-2.5 py-1 text-[11px] text-navy"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onSelectCourse(course.id)}
+                            className="flex-1 min-w-0 text-left"
+                          >
+                            <span className="block text-sm font-semibold text-navy truncate">
+                              {course.name}
+                            </span>
+                            <span className="font-mono text-[10px] text-slate-meta">
+                              #{course.id}
+                              {course.daily_minutes ? ` · ${course.daily_minutes}m/day` : ''}
+                            </span>
+                          </button>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              aria-label={`Rename ${course.name}`}
+                              onClick={() => {
+                                setEditingCourseId(course.id);
+                                setRenameValue(course.name);
+                                setConfirmDeleteId(null);
+                              }}
+                              className="rounded p-1 text-slate-meta hover:bg-subtle hover:text-navy"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Delete ${course.name}`}
+                              onClick={() => {
+                                setConfirmDeleteId(course.id);
+                                setEditingCourseId(null);
+                              }}
+                              className="rounded p-1 text-slate-meta hover:bg-crimson-soft hover:text-crimson-text"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </li>
                   );
                 })}
               </ul>
             )}
 
-            <form onSubmit={(e) => void handleCreate(e)} className="flex gap-2 pt-2 border-t border-border-subtle">
+            <form
+              onSubmit={(e) => void handleCreate(e)}
+              className="flex gap-2 pt-2 border-t border-border-subtle"
+            >
               <input
                 type="text"
                 maxLength={100}
@@ -463,7 +684,8 @@ export function DashboardView({
                             className="h-full rounded-full"
                             style={{
                               width: `${pct}%`,
-                              backgroundColor: pct >= 80 ? '#047857' : est?.weak ? '#b45309' : '#0d7c7b',
+                              backgroundColor:
+                                pct >= 80 ? '#047857' : est?.weak ? '#b45309' : '#0d7c7b',
                             }}
                           />
                         )}
