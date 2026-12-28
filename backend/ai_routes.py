@@ -1,4 +1,4 @@
-﻿from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from . import providers, rag, semantic, solver, tutor, workflow
 from .routes import Course, DB, resources, root
@@ -30,7 +30,7 @@ def availability(probe: bool = False) -> Availability:
         ),
         provider=provider.name if provider else "disabled",
         private_generation=bool(provider and provider.name == "ollama"),
-        dense=bool(os.getenv("MINILM_DIR") or os.getenv("LOCAL_EMBEDDINGS")),
+        dense=bool(semantic.model_path() or os.getenv("LOCAL_EMBEDDINGS")),
         reranker=bool(os.getenv("LOCAL_RERANKER")),
     )
 

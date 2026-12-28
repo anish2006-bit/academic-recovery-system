@@ -1,6 +1,5 @@
-import os
-from functools import lru_cache
-from typing import Annotated
+from . import semantic
+from typing import Annotated, Literal
 from pydantic import AwareDatetime, Field
 from sqlalchemy import delete
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
@@ -83,11 +82,13 @@ class DocumentView(BaseModel):
     pages: int
     empty_pages: list[int]
     chunks: int
+    duplicate: bool = False
 
 
-def view(d: db.Document) -> DocumentView:
+def view(d: db.Document, duplicate: bool = False) -> DocumentView:
     return DocumentView(
         id=d.id,
+        duplicate=duplicate,
         source=d.source,
         kind=d.kind,
         year=d.year,
@@ -108,9 +109,11 @@ def upload(
     size: int = Query(200, ge=1, le=1000),
     overlap: int = Query(30, ge=0),
 ) -> DocumentView:
-    pages = extract_pages(pdf)
     if overlap >= size or size - overlap < max(1, size // 10):
         raise HTTPException(422, "Require a chunk stride of at least 10%")
+    if existing := documents.find_duplicate(s, c, pdf):
+        return view(existing, duplicate=True)
+    pages = extract_pages(pdf)
     return view(
         documents.ingest(
             s, c, source, pdf, [p.text for p in pages], size, overlap, kind, year
@@ -129,21 +132,21 @@ def documents_list(c: Course, s: DB) -> list[DocumentView]:
     return [view(d) for d in resources(s, c)]
 
 
-@lru_cache
-def hybrid_engine() -> retrieval.Search:
-    try:
-        return retrieval.Search(retrieval.LocalEncoder(os.environ["LOCAL_EMBEDDINGS"]))
-    except (ImportError, KeyError, OSError, ValueError) as exc:
-        raise HTTPException(
-            503, "Configure a local model and optional dependencies"
-        ) from exc
-
-
 @router.get(root + "/search")
 def search(
     c: Course, s: DB, q: Name, k: int = Query(5, ge=1, le=50), hybrid: bool = False
 ) -> list[retrieval.Hit]:
-    engine = hybrid_engine() if hybrid else retrieval.Search()
+    if hybrid:
+        try:
+            engine = semantic.configured(True, False)
+        except RuntimeError as exc:
+            raise HTTPException(
+                503, "Local embedding model or runtime unavailable"
+            ) from exc
+        return engine.search(
+            resources(s, c), semantic.Query(text=q, mode="hybrid", k=k)
+        )
+    engine = retrieval.Search()
     return engine.query(resources(s, c), q, k)
 
 
@@ -211,10 +214,17 @@ def history(
     s: DB,
     decay: float = Query(0.8, ge=0, le=1),
     threshold: float = Query(0.65, gt=0, le=1),
+    years: list[int] | None = Query(None),
+    pattern: Literal["standard", "parenthesized", "numbered"] = "standard",
 ) -> pyq.History:
     return pyq.analyze(
-        [d for d in resources(s, c) if d.kind == "exam"],
+        [
+            d
+            for d in resources(s, c)
+            if d.kind == "exam" and (years is None or d.year in years)
+        ],
         [t.name for t in topics(s, c)],
+        pattern=pyq.PATTERNS[pattern],
         decay=decay,
         threshold=threshold,
     )
@@ -360,3 +370,56 @@ def saved_plans(c: Course, s: DB, student: Name) -> list[SavedPlan]:
             )
         )
     return result
+
+
+class DocumentPatch(BaseModel):
+    kind: documents.Kind | None = None
+    year: int | None = Field(None, ge=1000, le=9999)
+
+
+class Chunk(BaseModel):
+    start: int
+    text: str
+
+
+class StoredPage(BaseModel):
+    page: int
+    text: str
+    chunks: list[Chunk]
+
+
+def owned_document(c: Course, s: DB, document_id: int) -> db.Document:
+    row = s.scalar(select(db.Document).filter_by(course_id=c, id=document_id))
+    if not row:
+        raise HTTPException(404, "Unknown document")
+    return row
+
+
+Stored = Annotated[db.Document, Depends(owned_document)]
+document_path = root + "/documents/{document_id}"
+
+
+@router.patch(document_path)
+def edit_document(doc: Stored, body: DocumentPatch) -> DocumentView:
+    if "kind" in body.model_fields_set:
+        if not body.kind:
+            raise HTTPException(422, "Kind cannot be null")
+        doc.kind = body.kind
+    if "year" in body.model_fields_set:
+        doc.year = body.year
+    return view(doc)
+
+
+@router.delete(document_path, status_code=204)
+def remove_document(doc: Stored, s: DB) -> None:
+    s.delete(doc)
+
+
+@router.get(document_path + "/pages")
+def stored_pages(doc: Stored) -> list[StoredPage]:
+    pages = [
+        StoredPage(page=i, text=text, chunks=[]) for i, text in enumerate(doc.pages, 1)
+    ]
+    for row in doc.chunks:
+        pages[row["page"] - 1].chunks.append(Chunk(**row))
+    return pages

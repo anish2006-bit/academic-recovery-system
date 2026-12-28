@@ -1,4 +1,4 @@
-﻿from unittest import TestCase
+from unittest import TestCase
 from fastapi.testclient import TestClient
 from .main import app
 from . import db
@@ -82,13 +82,54 @@ class Routes(TestCase):
         stream = DecodedStreamObject()
         stream.set_data(b"BT /F1 12 Tf 10 100 Td (1. Explain force [4 marks]) Tj ET")
         page[NameObject("/Contents")] = writer._add_object(stream)
-        self.assertEqual(upload().json()["empty_pages"], [1])
+        first = upload().json()
+        self.assertEqual(first["empty_pages"], [1])
+        self.assertFalse(first["duplicate"])
+        self.assertTrue(upload().json()["duplicate"])
+        path = "/api/courses/1/documents/1"
+        self.assertIn("force", self.client.get(path + "/pages").json()[1]["text"])
+        self.assertEqual(
+            self.client.patch(path, json={"year": 2024}).json()["year"], 2024
+        )
+        self.assertEqual(
+            self.client.get("/api/courses/1/pyq?years=2025").json()["papers"], 0
+        )
+        self.assertEqual(
+            self.client.get("/api/courses/1/pyq?years=2025&years=2024").json()[
+                "coverage"
+            ][0]["questions"],
+            1,
+        )
+        self.assertEqual(
+            self.client.get("/api/courses/1/pyq?pattern=parenthesized").json()[
+                "coverage"
+            ][0]["unparsed_lines"],
+            1,
+        )
+        from .semantic import model_path
+
+        if model_path():
+            self.assertEqual(
+                self.client.get("/api/courses/1/search?q=force&hybrid=true").json()[0][
+                    "page"
+                ],
+                2,
+            )
         self.assertEqual(
             self.client.get("/api/courses/1/search?q=force").json()[0]["page"], 2
         )
         self.assertEqual(
             self.client.get("/api/courses/1/pyq").json()["questions"][0]["marks"], 4
         )
+
+        self.assertEqual(
+            self.client.patch(path, json={"kind": "notes", "year": None}).json()[
+                "kind"
+            ],
+            "notes",
+        )
+        self.assertEqual(self.client.delete(path).status_code, 204)
+        self.assertEqual(self.client.get(path + "/pages").status_code, 404)
 
     def test_ai_routes(self):
         from importlib.util import find_spec

@@ -1,4 +1,6 @@
-﻿from functools import lru_cache
+import os
+from importlib.util import find_spec
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Protocol
 from pydantic import BaseModel, Field
@@ -46,7 +48,7 @@ class Reranker(Protocol):
 class Query(BaseModel):
     text: str = Field(min_length=1, max_length=1500, pattern=r"\S")
     mode: Literal["bm25", "dense", "hybrid"] = "bm25"
-    k: int = Field(5, ge=1, le=20)
+    k: int = Field(5, ge=1, le=50)
     kind: Kind | None = None
     year: int | None = None
     source: Name | None = None
@@ -112,17 +114,30 @@ class Engine:
         return result[: q.k]
 
 
+def model_path() -> str | None:
+    if os.getenv("MINILM_DIR"):
+        return os.environ["MINILM_DIR"]
+    folder = Path(__file__).resolve().parents[1] / ".venv" / "advanced" / "minilm"
+    if (
+        not os.getenv("LOCAL_EMBEDDINGS")
+        and find_spec("onnxruntime")
+        and find_spec("tokenizers")
+        and all((folder / f).is_file() for f in ("tokenizer.json", "model.onnx"))
+    ):
+        return str(folder)
+    return None
+
+
 @lru_cache(maxsize=4)
 def configured(dense: bool, rerank: bool) -> Engine:
-    import os
     from .retrieval import LocalEncoder
 
     encoder = None
     ranker = None
     try:
         if dense:
-            if os.getenv("MINILM_DIR"):
-                encoder = MiniLM(os.environ["MINILM_DIR"])
+            if path := model_path():
+                encoder = MiniLM(path)
             else:
                 encoder = LocalEncoder(os.environ["LOCAL_EMBEDDINGS"])
         if rerank:

@@ -1,4 +1,4 @@
-﻿from collections import Counter
+from collections import Counter
 from math import log, sqrt
 import re
 from pydantic import BaseModel
@@ -8,6 +8,11 @@ from .retrieval import tokens
 NUMBER = re.compile(
     r"^\s*(?:Q(?:uestion)?\s*\.?\s*)?(\d+[a-z]?)[.):]\s*(.+)", re.I | re.M
 )
+PATTERNS = {
+    "standard": NUMBER,
+    "parenthesized": re.compile(r"^[ \t]*\((\d+[a-z]?)\)[ \t]*(.+)", re.I | re.M),
+    "numbered": re.compile(r"^[ \t]*(\d+[a-z]?)[ \t]+(.+)", re.I | re.M),
+}
 MARKS = re.compile(r"\b(\d+)\s*marks?\b", re.I)
 
 
@@ -23,7 +28,14 @@ class Question(BaseModel):
     group: int
 
 
+class Coverage(BaseModel):
+    document_id: int
+    unparsed_lines: int
+    questions: int
+
+
 class History(BaseModel):
+    coverage: list[Coverage] = []
     questions: list[Question]
     frequency: dict[str, int]
     known_marks: dict[str, int]
@@ -45,9 +57,17 @@ def analyze(
     threshold: float = 0.65,
 ) -> History:
     questions = []
+    coverage = []
     for d in papers:
+        stats = Coverage(document_id=d.id, unparsed_lines=0, questions=0)
+        coverage.append(stats)
         for page, text in enumerate(d.pages, 1):
             matches = list(pattern.finditer(text))
+            stats.questions += len(matches)
+            prefix = text[: matches[0].start()] if matches else text
+            stats.unparsed_lines += sum(
+                bool(line.strip()) for line in prefix.splitlines()
+            )
             for i, m in enumerate(matches):
                 end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
                 body = text[m.start(2) : end].strip()
@@ -96,6 +116,7 @@ def analyze(
                 weighted[q.topic] += decay ** (latest - q.year)
     return History(
         questions=questions,
+        coverage=coverage,
         papers=len(papers),
         frequency=frequency,
         known_marks=known,

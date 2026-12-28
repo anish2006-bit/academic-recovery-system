@@ -1,4 +1,4 @@
-﻿from hashlib import sha256
+from hashlib import sha256
 import re
 from typing import Literal
 from sqlalchemy import select
@@ -17,6 +17,12 @@ def classify(text: str) -> Kind:
         if re.search(pattern, text, re.I):
             return label
     return "notes"
+
+
+def find_duplicate(db: Session, course: int, data: bytes) -> Document | None:
+    return db.scalar(
+        select(Document).filter_by(course_id=course, digest=sha256(data).hexdigest())
+    )
 
 
 def ingest(

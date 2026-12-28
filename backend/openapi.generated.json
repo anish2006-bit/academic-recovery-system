@@ -569,6 +569,40 @@
               "default": 0.65,
               "title": "Threshold"
             }
+          },
+          {
+            "name": "years",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Years"
+            }
+          },
+          {
+            "name": "pattern",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "standard",
+                "parenthesized",
+                "numbered"
+              ],
+              "type": "string",
+              "default": "standard",
+              "title": "Pattern"
+            }
           }
         ],
         "responses": {
@@ -951,6 +985,155 @@
                     "$ref": "#/components/schemas/SavedPlan"
                   },
                   "title": "Response Saved Plans Api Courses  Course  Plans Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/courses/{course}/documents/{document_id}": {
+      "patch": {
+        "summary": "Edit Document",
+        "operationId": "edit_document_api_courses__course__documents__document_id__patch",
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Document Id"
+            }
+          },
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Course"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove Document",
+        "operationId": "remove_document_api_courses__course__documents__document_id__delete",
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Document Id"
+            }
+          },
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Course"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/courses/{course}/documents/{document_id}/pages": {
+      "get": {
+        "summary": "Stored Pages",
+        "operationId": "stored_pages_api_courses__course__documents__document_id__pages_get",
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Document Id"
+            }
+          },
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Course"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StoredPage"
+                  },
+                  "title": "Response Stored Pages Api Courses  Course  Documents  Document Id  Pages Get"
                 }
               }
             }
@@ -1454,7 +1637,7 @@
           },
           "k": {
             "type": "integer",
-            "maximum": 20.0,
+            "maximum": 50.0,
             "minimum": 1.0,
             "title": "K",
             "default": 5
@@ -1671,6 +1854,24 @@
         ],
         "title": "Change"
       },
+      "Chunk": {
+        "properties": {
+          "start": {
+            "type": "integer",
+            "title": "Start"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "text"
+        ],
+        "title": "Chunk"
+      },
       "CourseInput": {
         "properties": {
           "exam_at": {
@@ -1800,6 +2001,29 @@
         ],
         "title": "CourseView"
       },
+      "Coverage": {
+        "properties": {
+          "document_id": {
+            "type": "integer",
+            "title": "Document Id"
+          },
+          "unparsed_lines": {
+            "type": "integer",
+            "title": "Unparsed Lines"
+          },
+          "questions": {
+            "type": "integer",
+            "title": "Questions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "unparsed_lines",
+          "questions"
+        ],
+        "title": "Coverage"
+      },
       "Create": {
         "properties": {
           "available_minutes": {
@@ -1864,6 +2088,42 @@
         ],
         "title": "Create"
       },
+      "DocumentPatch": {
+        "properties": {
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "notes",
+                  "assignment",
+                  "exam",
+                  "syllabus"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9999.0,
+                "minimum": 1000.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "type": "object",
+        "title": "DocumentPatch"
+      },
       "DocumentView": {
         "properties": {
           "id": {
@@ -1909,6 +2169,11 @@
           "chunks": {
             "type": "integer",
             "title": "Chunks"
+          },
+          "duplicate": {
+            "type": "boolean",
+            "title": "Duplicate",
+            "default": false
           }
         },
         "type": "object",
@@ -2083,6 +2348,14 @@
       },
       "History": {
         "properties": {
+          "coverage": {
+            "items": {
+              "$ref": "#/components/schemas/Coverage"
+            },
+            "type": "array",
+            "title": "Coverage",
+            "default": []
+          },
           "questions": {
             "items": {
               "$ref": "#/components/schemas/Question"
@@ -2243,7 +2516,7 @@
           },
           "k": {
             "type": "integer",
-            "maximum": 20.0,
+            "maximum": 50.0,
             "minimum": 1.0,
             "title": "K",
             "default": 5
@@ -2732,7 +3005,7 @@
           },
           "k": {
             "type": "integer",
-            "maximum": 20.0,
+            "maximum": 50.0,
             "minimum": 1.0,
             "title": "K",
             "default": 5
@@ -3069,6 +3342,32 @@
           "minutes"
         ],
         "title": "Slot"
+      },
+      "StoredPage": {
+        "properties": {
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "chunks": {
+            "items": {
+              "$ref": "#/components/schemas/Chunk"
+            },
+            "type": "array",
+            "title": "Chunks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "page",
+          "text",
+          "chunks"
+        ],
+        "title": "StoredPage"
       },
       "Target": {
         "properties": {
