@@ -547,7 +547,7 @@ export function CoursePlannerView({
                         type="number"
                         min={0}
                         max={1440}
-                        placeholder="Elapsed min (opt.)"
+                        placeholder="Elapsed (min)"
                         value={elapsedInput}
                         onChange={(e) => setElapsedInput(e.target.value)}
                         aria-label="Optional elapsed minutes since window start"

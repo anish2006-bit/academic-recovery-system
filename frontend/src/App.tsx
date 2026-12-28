@@ -435,7 +435,10 @@ export default function App() {
 
       <Header
         activeTab={activeTab}
-        onTabChange={setActiveTab}
+        onTabChange={(tab) => {
+          setActiveTab(tab);
+          window.scrollTo?.({ top: 0 });
+        }}
         healthStatus={healthStatus}
         onRetryHealth={() => void runHealthAndBoot()}
         courseCount={courses.length}
