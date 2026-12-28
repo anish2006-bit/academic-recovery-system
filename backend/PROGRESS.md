@@ -19,3 +19,5 @@ E. Optional adapters, disabled by default. Gemini only permits explicitly public
 F. Bounded course evidence and history, extractive fallback, suspicious-chunk filtering, JSON prompt isolation and citation ID validation. Citation checks establish provenance only. They cannot prove every generated statement. No tools are available to the model.
 
 G. Twelve task modes use mastery-based difficulty and optional explicit concept steps. Local cloze questions work without a generator. Rich explanations, derivations and generated questions require a configured local provider.
+
+H. LangGraph and Python fallback share bounded typed transitions. Only explicit matching assessment, plan and recovery actions write records. Persistent history uses existing database services. Logs contain tool names only. Traversal state is per request and LangSmith tracing disabled.
