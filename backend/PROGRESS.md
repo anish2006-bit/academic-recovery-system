@@ -15,3 +15,5 @@ C. Run python -m experiments.study in the advanced environment. Seed 9327, 320 m
 D. Real local all-MiniLM-L6-v2 ONNX (Apache 2.0, revision 1110a243fdf4706b3f48f1d95db1a4f5529b4d41) in .venv/advanced/minilm, tokenizer.json and onnx/model.onnx stored together. Use python -m experiments.retrieval_eval. Twelve synthetic passages with one relevant source per query. Cold passage cache per method, model load excluded. See retrieval.json. Optional cross-encoder tested with a mock only.
 
 E. Optional adapters, disabled by default. Gemini only permits explicitly public input and cannot receive course prompts. Ollama requires a local model. Test fixtures and simulated HTTP responses cover validation and bounded retries. Real .env files are ignored. Only empty placeholders are force-added.
+
+F. Bounded course evidence and history, extractive fallback, suspicious-chunk filtering, JSON prompt isolation and citation ID validation. Citation checks establish provenance only. They cannot prove every generated statement. No tools are available to the model.
