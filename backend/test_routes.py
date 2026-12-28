@@ -406,3 +406,46 @@ class Routes(TestCase):
         self.assertEqual(
             [c["name"] for c in self.client.get("/api/courses").json()], ["Legacy"]
         )
+
+    def test_lectures(self):
+        from unittest.mock import patch
+
+        url = "/api/courses/1/lectures"
+        for link in [
+            "https://evil.test/watch?v=12345678901",
+            "https://youtu.be/invalid",
+        ]:
+            self.assertEqual(
+                self.client.post(
+                    url + "/youtube", json=dict(url=link, source="L")
+                ).status_code,
+                422,
+            )
+        video = "https://youtu.be/12345678901"
+        data = "WEBVTT\n\n00:00:00.000 --> 00:00:10.100\nMotion\n\n00:01:05.500 --> 00:01:10.000\nStudy force"
+        with patch.dict(
+            "os.environ",
+            {"YOUTUBE_ACCOUNT_ID": "1", "YOUTUBE_CAPTION_TOKEN": "fixture"},
+        ), patch("backend.lectures.fetch_caption", return_value=data):
+            saved = self.client.post(
+                url + "/youtube", json=dict(url=video, source="L")
+            ).json()
+        self.assertTrue(saved["transcript"])
+        self.assertTrue(
+            self.client.post(
+                url + "/transcript",
+                params=dict(url=video, source="L"),
+                content=data,
+                headers={"Content-Type": "text/plain"},
+            ).json()["duplicate"]
+        )
+        hit = self.client.get(url + "/recommend?topic=force").json()[0]
+        self.assertEqual((hit["start_seconds"], hit["video_id"]), (65.5, "12345678901"))
+        self.assertEqual(
+            self.client.get("/api/courses/1/search?q=force").json()[0]["end_seconds"],
+            70,
+        )
+        self.client.headers["Authorization"] = self.register("other")
+        self.assertEqual(
+            self.client.get(url + "/recommend?topic=force").status_code, 404
+        )

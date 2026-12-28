@@ -94,12 +94,14 @@ class DocumentView(BaseModel):
     empty_pages: list[int]
     chunks: int
     duplicate: bool = False
+    transcript: bool = False
 
 
 def view(d: db.Document, duplicate: bool = False) -> DocumentView:
     return DocumentView(
         id=d.id,
         duplicate=duplicate,
+        transcript=bool(d.chunks and d.chunks[0].get("transcript")),
         source=d.source,
         kind=d.kind,
         year=d.year,
@@ -446,6 +448,10 @@ class DocumentPatch(BaseModel):
 
 
 class Chunk(BaseModel):
+    transcript: bool = False
+    start_seconds: float | None = None
+    end_seconds: float | None = None
+    video_id: str | None = None
     start: int
     text: str
 

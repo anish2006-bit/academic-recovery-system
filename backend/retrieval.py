@@ -1,4 +1,4 @@
-﻿from collections import Counter
+from collections import Counter
 from functools import lru_cache
 from math import log
 from typing import Protocol
@@ -32,6 +32,10 @@ class Hit(BaseModel):
     start: int
     text: str
     score: float
+    transcript: bool = False
+    start_seconds: float | None = None
+    end_seconds: float | None = None
+    video_id: str | None = None
 
 
 class Search:
