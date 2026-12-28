@@ -1,0 +1,140 @@
+﻿import os, re, time
+from typing import Protocol, Literal
+import httpx
+from pydantic import BaseModel, Field, ConfigDict
+
+
+class Item(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    content: str = Field(min_length=1, max_length=5000)
+    answer: str | None = Field(None, max_length=2000)
+    sources: list[int] = Field(min_length=1, max_length=8)
+
+
+class Generation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[Item] = Field(max_length=10)
+
+
+class Output(BaseModel):
+    generation: Generation
+    tokens: int | None = Field(None, ge=0)
+
+
+class Provider(Protocol):
+    name: str
+
+    def generate(self, system: str, prompt: str, *, private: bool = True) -> Output: ...
+
+
+class Failure(Exception):
+    pass
+
+
+class Fixture:
+    name = "test"
+
+    def generate(self, system: str, prompt: str, *, private: bool = True) -> Output:
+        return Output(
+            generation=Generation(items=[Item(content="Test fixture", sources=[1])])
+        )
+
+
+class Remote:
+    def __init__(self, name: Literal["ollama", "gemini"], model: str):
+        self.name = name
+        self.model = model
+
+    def generate(self, system: str, prompt: str, *, private: bool = True) -> Output:
+        if not re.fullmatch(r"[A-Za-z0-9._:-]{1,100}", self.model):
+            raise Failure("unavailable")
+        headers = {}
+        if self.name == "gemini":
+            if (
+                private
+                or os.getenv("ALLOW_CLOUD") != "1"
+                or not os.getenv("GEMINI_API_KEY")
+            ):
+                raise Failure("unavailable")
+            headers["x-goog-api-key"] = os.environ["GEMINI_API_KEY"]
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
+            payload = {
+                "systemInstruction": {"parts": [{"text": system}]},
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {
+                    "responseMimeType": "application/json",
+                    "maxOutputTokens": 2048,
+                },
+            }
+        else:
+            if self.model.endswith(":cloud") or self.model.endswith("-cloud"):
+                raise Failure("unavailable")
+            url = "http://127.0.0.1:11434/api/chat"
+            payload = dict(
+                model=self.model,
+                stream=False,
+                format=Generation.model_json_schema(),
+                messages=[
+                    dict(role="system", content=system),
+                    dict(role="user", content=prompt),
+                ],
+                options=dict(num_predict=2048),
+            )
+        for attempt in range(3):
+            try:
+                response = httpx.post(
+                    url,
+                    json=payload,
+                    headers=headers,
+                    trust_env=False,
+                    timeout=20,
+                    follow_redirects=False,
+                )
+                if response.status_code == 429 or response.status_code >= 500:
+                    if attempt == 2:
+                        raise Failure(
+                            "rate_limited"
+                            if response.status_code == 429
+                            else "unavailable"
+                        )
+                    time.sleep(0.25 * (2**attempt))
+                    continue
+                response.raise_for_status()
+                data = response.json()
+                if self.name == "gemini":
+                    raw = data["candidates"][0]["content"]["parts"][0]["text"]
+                    tokens = data.get("usageMetadata", {}).get("totalTokenCount")
+                else:
+                    raw = data["message"]["content"]
+                    tokens = (
+                        data["eval_count"] + data.get("prompt_eval_count", 0)
+                        if "eval_count" in data
+                        else None
+                    )
+                return Output(
+                    generation=Generation.model_validate_json(raw), tokens=tokens
+                )
+            except httpx.TransportError:
+                if attempt == 2:
+                    raise Failure("unavailable") from None
+            except httpx.HTTPStatusError:
+                raise Failure("unavailable") from None
+            except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+                raise Failure("invalid_response") from None
+        raise Failure("unavailable")
+
+
+def select_provider() -> Provider | None:
+    name = os.getenv("AI_PROVIDER")
+    if name == "test":
+        return Fixture()
+    if name == "ollama" and os.getenv("OLLAMA_MODEL"):
+        return Remote("ollama", os.environ["OLLAMA_MODEL"])
+    if (
+        name == "gemini"
+        and os.getenv("ALLOW_CLOUD") == "1"
+        and os.getenv("GEMINI_MODEL")
+        and os.getenv("GEMINI_API_KEY")
+    ):
+        return Remote("gemini", os.environ["GEMINI_MODEL"])
+    return None
