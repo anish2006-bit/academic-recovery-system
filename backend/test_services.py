@@ -33,3 +33,18 @@ class Storage(TestCase):
         self.assertEqual(doc.kind, "exam")
         self.assertEqual(doc.chunks[-1], dict(page=2, start=1, text="two three"))
         self.assertEqual(add(doc.pages).id, doc.id)
+
+    def test_search(self):
+        from .retrieval import Search
+        from .documents import ingest
+        from unittest.mock import Mock
+
+        docs = [ingest(self.s, 1, "math", b"a", ["vectors", "matrix matrix"])]
+        self.assertEqual(Search().query(docs, "Matrix!", 1)[0].page, 2)
+        self.assertFalse(Search().query(docs, "plants"))
+        encoder = Mock()
+        encoder.encode.return_value = [1.0]
+        engine = Search(encoder)
+        for _ in range(2):
+            self.assertEqual(engine.query(docs, "matrix")[0].page, 2)
+        self.assertEqual(encoder.encode.call_count, 3)
