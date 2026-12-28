@@ -5,6 +5,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from .planner import Plan, Request, schedule
 from .pdf import extract_pages
 from .routes import router
+from .ai_routes import router as ai_router
 
 app = FastAPI(title="Academic Recovery", version="0.1.0")
 
@@ -21,6 +22,7 @@ def plan(request: Request) -> Plan:
 
 app.post("/api/pages")(extract_pages)
 app.include_router(router)
+app.include_router(ai_router)
 
 
 @app.exception_handler(ValueError)

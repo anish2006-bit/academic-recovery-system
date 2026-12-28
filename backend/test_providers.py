@@ -43,3 +43,28 @@ class Providers(TestCase):
             "eval_count": 9,
         }
         self.assertEqual(self.local.generate("", "").tokens, 9)
+
+    @patch("backend.providers.httpx.get")
+    def test_probe(self, get):
+        from .providers import local_available
+
+        get.return_value.json.return_value = {"models": [{"name": "math:latest"}]}
+        self.assertTrue(local_available("math"))
+        get.side_effect = httpx.ConnectError("offline")
+        self.assertFalse(local_available("math"))
+
+    @patch("backend.providers.httpx.post")
+    def test_public_adapter(self, post):
+        post.return_value = Mock(status_code=200)
+        post.return_value.json.return_value = {
+            "candidates": [{"content": {"parts": [{"text": '{"items":[]}'}]}}],
+            "usageMetadata": {"totalTokenCount": 12},
+        }
+        with patch.dict(
+            "os.environ", {"ALLOW_CLOUD": "1", "GEMINI_API_KEY": "fixture"}, clear=True
+        ):
+            provider = Remote("gemini", "demo")
+            self.assertEqual(provider.generate("", "public", private=False).tokens, 12)
+            with self.assertRaises(Failure):
+                provider.generate("", "private")
+            post.assert_called_once()

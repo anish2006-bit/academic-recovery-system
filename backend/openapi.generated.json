@@ -834,10 +834,385 @@
           }
         }
       }
+    },
+    "/api/ai/status": {
+      "get": {
+        "tags": [
+          "Academic assistance"
+        ],
+        "summary": "Availability",
+        "operationId": "availability_api_ai_status_get",
+        "parameters": [
+          {
+            "name": "probe",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Probe"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Availability"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/solve": {
+      "post": {
+        "tags": [
+          "Academic assistance"
+        ],
+        "summary": "Solve",
+        "operationId": "solve_api_ai_solve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/courses/{course}/ai/search": {
+      "post": {
+        "tags": [
+          "Academic assistance"
+        ],
+        "summary": "Search",
+        "operationId": "search_api_courses__course__ai_search_post",
+        "parameters": [
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Course"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Query"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Hit"
+                  },
+                  "title": "Response Search Api Courses  Course  Ai Search Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/courses/{course}/ai/ask": {
+      "post": {
+        "tags": [
+          "Academic assistance"
+        ],
+        "summary": "Ask",
+        "operationId": "ask_api_courses__course__ai_ask_post",
+        "parameters": [
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Course"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Ask"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/courses/{course}/ai/tutor": {
+      "post": {
+        "tags": [
+          "Academic assistance"
+        ],
+        "summary": "Teach",
+        "operationId": "teach_api_courses__course__ai_tutor_post",
+        "parameters": [
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Course"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Lesson"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Teaching"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/courses/{course}/ai/workflow": {
+      "post": {
+        "tags": [
+          "Academic assistance"
+        ],
+        "summary": "Execute",
+        "operationId": "execute_api_courses__course__ai_workflow_post",
+        "parameters": [
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Course"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Action"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "Action": {
+        "properties": {
+          "lesson": {
+            "$ref": "#/components/schemas/Lesson"
+          },
+          "intent": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "review",
+                  "tutor",
+                  "quiz",
+                  "assess",
+                  "plan",
+                  "recover"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intent"
+          },
+          "assessment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Assessment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Create"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Report"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Id"
+          },
+          "max_steps": {
+            "type": "integer",
+            "maximum": 6.0,
+            "minimum": 1.0,
+            "title": "Max Steps",
+            "default": 5
+          }
+        },
+        "type": "object",
+        "required": [
+          "lesson"
+        ],
+        "title": "Action"
+      },
       "Allocation": {
         "properties": {
           "sessions": {
@@ -876,6 +1251,148 @@
           "disruption"
         ],
         "title": "Allocation"
+      },
+      "Answer": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "extractive",
+              "generated",
+              "test",
+              "insufficient",
+              "unavailable",
+              "invalid_response",
+              "rate_limited"
+            ],
+            "title": "Status"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/Hit"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "sources"
+        ],
+        "title": "Answer"
+      },
+      "Ask": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 1500,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Text"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "bm25",
+              "dense",
+              "hybrid"
+            ],
+            "title": "Mode",
+            "default": "bm25"
+          },
+          "k": {
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "K",
+            "default": 5
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "notes",
+                  "assignment",
+                  "exam",
+                  "syllabus"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "rerank": {
+            "type": "boolean",
+            "title": "Rerank",
+            "default": false
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/Turn"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "title": "History"
+          },
+          "context_chars": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 200.0,
+            "title": "Context Chars",
+            "default": 5000
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "Ask"
       },
       "Assessment": {
         "properties": {
@@ -918,6 +1435,46 @@
           "correct"
         ],
         "title": "Assessment"
+      },
+      "Availability": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "private_generation": {
+            "type": "boolean",
+            "title": "Private Generation"
+          },
+          "dense": {
+            "type": "boolean",
+            "title": "Dense"
+          },
+          "reranker": {
+            "type": "boolean",
+            "title": "Reranker"
+          },
+          "local_available": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Available"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "private_generation",
+          "dense",
+          "reranker",
+          "local_available"
+        ],
+        "title": "Availability"
       },
       "Change": {
         "properties": {
@@ -1400,6 +1957,195 @@
         ],
         "title": "Hit"
       },
+      "Item": {
+        "properties": {
+          "content": {
+            "type": "string",
+            "maxLength": 5000,
+            "minLength": 1,
+            "title": "Content"
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "sources": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Sources"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "content",
+          "sources"
+        ],
+        "title": "Item"
+      },
+      "Lesson": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 1500,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Text"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "bm25",
+              "dense",
+              "hybrid"
+            ],
+            "title": "Mode",
+            "default": "bm25"
+          },
+          "k": {
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "K",
+            "default": 5
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "notes",
+                  "assignment",
+                  "exam",
+                  "syllabus"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "rerank": {
+            "type": "boolean",
+            "title": "Rerank",
+            "default": false
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/Turn"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "title": "History"
+          },
+          "context_chars": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 200.0,
+            "title": "Context Chars",
+            "default": 5000
+          },
+          "student": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Student"
+          },
+          "topic": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Topic"
+          },
+          "task": {
+            "$ref": "#/components/schemas/Mode",
+            "default": "doubt"
+          },
+          "concepts": {
+            "items": {
+              "type": "string",
+              "maxLength": 100,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Concepts"
+          },
+          "step": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Step",
+            "default": 0
+          },
+          "wait": {
+            "type": "boolean",
+            "title": "Wait",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "student",
+          "topic"
+        ],
+        "title": "Lesson"
+      },
+      "Mode": {
+        "type": "string",
+        "enum": [
+          "beginner",
+          "detailed",
+          "derivation",
+          "numerical",
+          "formulas",
+          "summary",
+          "flashcards",
+          "practice",
+          "diagnostic",
+          "mistake",
+          "doubt",
+          "concepts"
+        ],
+        "title": "Mode"
+      },
       "Node": {
         "properties": {
           "name": {
@@ -1446,6 +2192,93 @@
           "snapshot"
         ],
         "title": "Observation"
+      },
+      "Outcome": {
+        "properties": {
+          "intent": {
+            "type": "string",
+            "enum": [
+              "review",
+              "tutor",
+              "quiz",
+              "assess",
+              "plan",
+              "recover"
+            ],
+            "title": "Intent"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "done",
+              "limit",
+              "unavailable"
+            ],
+            "title": "Status",
+            "default": "done"
+          },
+          "engine": {
+            "type": "string",
+            "title": "Engine",
+            "default": "python"
+          },
+          "log": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Log"
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Path"
+          },
+          "review": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Review"
+          },
+          "estimate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Estimate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "teaching": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Teaching"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Change"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "intent"
+        ],
+        "title": "Outcome"
       },
       "Page": {
         "properties": {
@@ -1542,6 +2375,91 @@
         ],
         "title": "Plan"
       },
+      "Problem": {
+        "properties": {
+          "available_minutes": {
+            "type": "integer",
+            "maximum": 1440.0,
+            "minimum": 0.0,
+            "title": "Available Minutes"
+          },
+          "topics": {
+            "items": {
+              "$ref": "#/components/schemas/Target"
+            },
+            "type": "array",
+            "maxItems": 60,
+            "minItems": 1,
+            "title": "Topics"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "equal",
+              "priority",
+              "marginal",
+              "exact",
+              "cp"
+            ],
+            "title": "Method",
+            "default": "marginal"
+          },
+          "revision": {
+            "type": "integer",
+            "multipleOf": 15.0,
+            "maximum": 1440.0,
+            "minimum": 0.0,
+            "title": "Revision",
+            "default": 0
+          },
+          "continuous": {
+            "type": "integer",
+            "multipleOf": 15.0,
+            "maximum": 1440.0,
+            "minimum": 15.0,
+            "title": "Continuous",
+            "default": 60
+          },
+          "pause": {
+            "type": "integer",
+            "maximum": 120.0,
+            "minimum": 1.0,
+            "title": "Pause",
+            "default": 5
+          },
+          "previous": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "maxLength": 100,
+              "minLength": 1
+            },
+            "type": "object",
+            "title": "Previous"
+          },
+          "penalty": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Penalty",
+            "default": 0
+          },
+          "seconds": {
+            "type": "number",
+            "maximum": 10.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Seconds",
+            "default": 2
+          }
+        },
+        "type": "object",
+        "required": [
+          "available_minutes",
+          "topics"
+        ],
+        "title": "Problem"
+      },
       "Profile": {
         "properties": {
           "topics": {
@@ -1565,6 +2483,85 @@
           "history"
         ],
         "title": "Profile"
+      },
+      "Query": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 1500,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Text"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "bm25",
+              "dense",
+              "hybrid"
+            ],
+            "title": "Mode",
+            "default": "bm25"
+          },
+          "k": {
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "K",
+            "default": 5
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "notes",
+                  "assignment",
+                  "exam",
+                  "syllabus"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "rerank": {
+            "type": "boolean",
+            "title": "Rerank",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "Query"
       },
       "Question": {
         "properties": {
@@ -1699,6 +2696,70 @@
         ],
         "title": "Request"
       },
+      "Result": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "study": {
+            "items": {
+              "$ref": "#/components/schemas/Slot"
+            },
+            "type": "array",
+            "title": "Study"
+          },
+          "revision_starts": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Revision Starts"
+          },
+          "utility": {
+            "type": "number",
+            "title": "Utility",
+            "default": 0
+          },
+          "disruption": {
+            "type": "integer",
+            "title": "Disruption",
+            "default": 0
+          },
+          "objective": {
+            "type": "number",
+            "title": "Objective",
+            "default": 0
+          },
+          "gap": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap"
+          },
+          "seconds_limit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds Limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "Result"
+      },
       "Session": {
         "properties": {
           "topic": {
@@ -1816,6 +2877,52 @@
         ],
         "title": "Target"
       },
+      "Teaching": {
+        "properties": {
+          "topic": {
+            "type": "string",
+            "title": "Topic"
+          },
+          "difficulty": {
+            "type": "string",
+            "title": "Difficulty"
+          },
+          "mastery": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mastery"
+          },
+          "response": {
+            "$ref": "#/components/schemas/Answer"
+          },
+          "next_step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Step"
+          }
+        },
+        "type": "object",
+        "required": [
+          "topic",
+          "difficulty",
+          "mastery",
+          "response",
+          "next_step"
+        ],
+        "title": "Teaching"
+      },
       "Topic": {
         "properties": {
           "name": {
@@ -1861,6 +2968,29 @@
           "mastery"
         ],
         "title": "Topic"
+      },
+      "Turn": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 800,
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "text"
+        ],
+        "title": "Turn"
       },
       "ValidationError": {
         "properties": {

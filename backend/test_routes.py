@@ -89,3 +89,51 @@ class Routes(TestCase):
         self.assertEqual(
             self.client.get("/api/courses/1/pyq").json()["questions"][0]["marks"], 4
         )
+
+    def test_ai_routes(self):
+        from importlib.util import find_spec
+        from .main import app
+        from pathlib import Path
+        import json
+
+        spec = json.loads(
+            Path(__file__).with_name("openapi.generated.json").read_text()
+        )
+        self.assertEqual(app.openapi(), spec)
+        self.assertEqual(self.client.get("/api/ai/status").status_code, 200)
+        root = "/api/courses/1/ai/"
+        for path in ["ask", "search"]:
+            response = self.client.post(root + path, json={"text": "force"})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(
+                response.json(),
+                (
+                    []
+                    if path == "search"
+                    else dict(status="insufficient", sources=[], items=[], tokens=None)
+                ),
+            )
+        lesson = dict(text="quiz me", topic="Force", student="s")
+        result = self.client.post(root + "workflow", json=dict(lesson=lesson)).json()
+        self.assertEqual(
+            result["engine"], "langgraph" if find_spec("langgraph") else "python"
+        )
+        self.assertEqual(result["log"], ["route", "inspect", "quiz"])
+        self.assertEqual(
+            self.client.post(root + "tutor", json=lesson).json()["difficulty"],
+            "foundation",
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/ai/solve", json=dict(topics=[], available_minutes=1)
+            ).status_code,
+            422,
+        )
+        problem = dict(
+            method="exact",
+            available_minutes=30,
+            topics=[dict(name="A", weight=1, mastery=0)],
+        )
+        self.assertEqual(
+            self.client.post("/api/ai/solve", json=problem).json()["status"], "exact"
+        )

@@ -5,7 +5,9 @@ from .recovery import Create, Report, create, revise
 
 class Recovery(TestCase):
     def test_missed(self):
-        with db.database("sqlite://").begin() as s:
+        factory = db.database("sqlite://")
+        self.addCleanup(factory.kw["bind"].dispose)
+        with factory.begin() as s:
             course = db.Course(name="Math")
             s.add(course)
             s.flush()

@@ -22,6 +22,7 @@ class Learning(TestCase):
         from . import db
 
         factory = db.database("sqlite://")
+        self.addCleanup(factory.kw["bind"].dispose)
         with factory.begin() as s:
             s.add(db.Course(name="Course"))
             s.flush()

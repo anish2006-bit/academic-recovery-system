@@ -23,3 +23,5 @@ G. Twelve task modes use mastery-based difficulty and optional explicit concept 
 H. LangGraph and Python fallback share bounded typed transitions. Only explicit matching assessment, plan and recovery actions write records. Persistent history uses existing database services. Logs contain tool names only. Traversal state is per request and LangSmith tracing disabled.
 
 Paired sensitivity: python -m experiments.sensitivity holds each scenario fixed and scales every topic rate by 0.5, 1 and 2. Marginal utility means 6.4572, 9.6612 and 13.2348. Zero violations in 2,880 synthetic allocations.
+
+I. Six additive routes in AI_FRONTEND_HANDOFF.md. All prior paths and component schemas match e85aa17. Advanced suite 40 passed. Base suite 39 passed, optional CP-SAT skipped. pip check passed in the advanced environment. Ollama and Gemini HTTP responses tested with mocks, no live generation. No frontend changes required for existing clients. Next integration step is to point a development proxy at the isolated service on port 8002 and try /api/ai/status.

@@ -138,3 +138,20 @@ def select_provider() -> Provider | None:
     ):
         return Remote("gemini", os.environ["GEMINI_MODEL"])
     return None
+
+
+def local_available(model: str) -> bool:
+    try:
+        response = httpx.get(
+            "http://127.0.0.1:11434/api/tags",
+            timeout=2,
+            trust_env=False,
+            follow_redirects=False,
+        )
+        response.raise_for_status()
+        return any(
+            row.get("name") in {model, model + ":latest"} and not row.get("remote_host")
+            for row in response.json()["models"]
+        )
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+        return False
