@@ -43,6 +43,7 @@ import {
   LocalFieldErrors,
 } from './lib/demo';
 import { loadPreferences, savePreferences } from './lib/preferences';
+import { syncOptimizerTopics } from './lib/optimizer';
 import {
   ActiveTab,
   AiAvailability,
@@ -233,6 +234,27 @@ export default function App() {
     if (healthStatus !== 'online' || !activeCourse) return;
     void loadCourseData(activeCourse.id, studentId);
   }, [healthStatus, activeCourse, studentId, loadCourseData]);
+
+  // Keep optimizer topics aligned with the active course graph across Planner and Compare tabs
+  useEffect(() => {
+    if (!courseGraph) return;
+    setOptimizerTopics((prev) => {
+      const synced = syncOptimizerTopics(
+        courseGraph.nodes,
+        prev,
+        masteryProfile,
+        Number(optimizerMinutesRaw) || 180,
+      );
+      const unchanged =
+        synced.length === prev.length &&
+        synced.every(
+          (t, i) =>
+            t.name === prev[i].name &&
+            t.requires.join('|') === prev[i].requires.join('|'),
+        );
+      return unchanged ? prev : synced;
+    });
+  }, [courseGraph, masteryProfile, optimizerMinutesRaw]);
 
   const handleCreateCourse = async (name: string) => {
     setIsCreatingCourse(true);
