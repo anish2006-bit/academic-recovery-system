@@ -3267,6 +3267,14 @@
             ],
             "title": "Answer"
           },
+          "quotes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "Quotes"
+          },
           "sources": {
             "items": {
               "type": "integer"

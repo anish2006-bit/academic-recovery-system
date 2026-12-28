@@ -1,13 +1,14 @@
-﻿import os, re, time
+import os, re, time
 from typing import Protocol, Literal
 import httpx
 from pydantic import BaseModel, Field, ConfigDict
 
 
 class Item(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
     content: str = Field(min_length=1, max_length=5000)
     answer: str | None = Field(None, max_length=2000)
+    quotes: list[str] = Field(default_factory=list, max_length=8)
     sources: list[int] = Field(min_length=1, max_length=8)
 
 
@@ -67,7 +68,9 @@ class Remote:
                 },
             }
         else:
-            if self.model.endswith(":cloud") or self.model.endswith("-cloud"):
+            if self.model.lower().endswith((":cloud", "-cloud")) or not local_available(
+                self.model
+            ):
                 raise Failure("unavailable")
             url = "http://127.0.0.1:11434/api/chat"
             payload = dict(
@@ -150,7 +153,9 @@ def local_available(model: str) -> bool:
         )
         response.raise_for_status()
         return any(
-            row.get("name") in {model, model + ":latest"} and not row.get("remote_host")
+            row.get("name") in {model, model + ":latest"}
+            and not row.get("remote_host")
+            and not row.get("remote_model")
             for row in response.json()["models"]
         )
     except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):

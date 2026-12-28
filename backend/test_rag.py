@@ -43,3 +43,24 @@ class Grounding(TestCase):
             self.assertEqual(
                 answer(self.q, self.hits, model).status, "invalid_response"
             )
+
+    def test_evidence_and_pairs(self):
+        model = Mock()
+        good = Item(
+            content="What quantity?",
+            answer="force",
+            sources=[1],
+            quotes=["force force"],
+        )
+        for items, expected in [
+            ([good], "generated"),
+            ([good, good], "invalid_response"),
+            ([good.model_copy(update={"quotes": ["fabricated"]})], "invalid_response"),
+            ([good.model_copy(update={"answer": None})], "invalid_response"),
+            ([good.model_copy(update={"sources": [1, 1]})], "invalid_response"),
+        ]:
+            model.generate.return_value = Output(generation=Generation(items=items))
+            result = answer(self.q, self.hits, model, paired=True)
+            self.assertEqual(result.status, expected)
+            if expected == "invalid_response":
+                self.assertFalse(result.items)

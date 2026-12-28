@@ -1,4 +1,4 @@
-﻿from unittest import TestCase
+from unittest import TestCase
 from unittest.mock import patch, Mock
 import httpx
 from .providers import Failure, Remote, select_provider
@@ -24,6 +24,7 @@ class Providers(TestCase):
 
     @patch("backend.providers.httpx.post", side_effect=httpx.ReadTimeout("timeout"))
     def test_timeout(self, post):
+        self.enterContext(patch("backend.providers.local_available", return_value=True))
         with self.assertRaises(Failure):
             self.local.generate("", "")
         self.assertEqual(post.call_count, 3)
@@ -31,6 +32,7 @@ class Providers(TestCase):
     @patch("backend.providers.time.sleep")
     @patch("backend.providers.httpx.post")
     def test_rate_and_invalid(self, post, sleep):
+        self.enterContext(patch("backend.providers.local_available", return_value=True))
         post.return_value = Mock(status_code=429)
         with self.assertRaisesRegex(Failure, "rate_limited"):
             self.local.generate("", "")
@@ -68,3 +70,10 @@ class Providers(TestCase):
             with self.assertRaises(Failure):
                 provider.generate("", "private")
             post.assert_called_once()
+
+    @patch("backend.providers.httpx.post")
+    @patch("backend.providers.local_available", return_value=False)
+    def test_unverified_local_model(self, available, post):
+        with self.assertRaises(Failure):
+            self.local.generate("", "course material")
+        post.assert_not_called()

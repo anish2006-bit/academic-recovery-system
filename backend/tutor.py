@@ -1,4 +1,4 @@
-﻿from enum import Enum
+from enum import Enum
 import re
 from pydantic import BaseModel, Field, model_validator
 from .planner import Name
@@ -80,12 +80,11 @@ def teach(
     instruction = TASKS[lesson.task] + f" Difficulty: {difficulty}."
     if lesson.wait:
         instruction += " Cover only the current concept and stop."
-    result = answer(query, hits, provider, instruction)
-    if result.status == "extractive" and lesson.task in {
-        Mode.practice,
-        Mode.flashcards,
-        Mode.diagnostic,
-    }:
+    paired = lesson.task in {Mode.practice, Mode.diagnostic, Mode.flashcards}
+    if paired:
+        instruction += " Each prompt must be unique with a nonempty separate answer. Do not reveal the answer in the prompt."
+    result = answer(query, hits, provider, instruction, paired=paired)
+    if result.status == "extractive" and paired:
         for i, hit in enumerate(hits[:5], 1):
             words = list(re.finditer(r"\b\w{4,}\b", hit.text[:350]))
             if not words:
