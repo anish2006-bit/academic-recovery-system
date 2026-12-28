@@ -21,3 +21,5 @@ F. Bounded course evidence and history, extractive fallback, suspicious-chunk fi
 G. Twelve task modes use mastery-based difficulty and optional explicit concept steps. Local cloze questions work without a generator. Rich explanations, derivations and generated questions require a configured local provider.
 
 H. LangGraph and Python fallback share bounded typed transitions. Only explicit matching assessment, plan and recovery actions write records. Persistent history uses existing database services. Logs contain tool names only. Traversal state is per request and LangSmith tracing disabled.
+
+Paired sensitivity: python -m experiments.sensitivity holds each scenario fixed and scales every topic rate by 0.5, 1 and 2. Marginal utility means 6.4572, 9.6612 and 13.2348. Zero violations in 2,880 synthetic allocations.
