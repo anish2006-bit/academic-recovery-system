@@ -17,3 +17,5 @@ D. Real local all-MiniLM-L6-v2 ONNX (Apache 2.0, revision 1110a243fdf4706b3f48f1
 E. Optional adapters, disabled by default. Gemini only permits explicitly public input and cannot receive course prompts. Ollama requires a local model. Test fixtures and simulated HTTP responses cover validation and bounded retries. Real .env files are ignored. Only empty placeholders are force-added.
 
 F. Bounded course evidence and history, extractive fallback, suspicious-chunk filtering, JSON prompt isolation and citation ID validation. Citation checks establish provenance only. They cannot prove every generated statement. No tools are available to the model.
+
+G. Twelve task modes use mastery-based difficulty and optional explicit concept steps. Local cloze questions work without a generator. Rich explanations, derivations and generated questions require a configured local provider.
