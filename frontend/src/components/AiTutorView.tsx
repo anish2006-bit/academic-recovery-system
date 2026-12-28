@@ -1,4 +1,16 @@
-import { Eye, EyeOff, Loader2, MessageSquare, RefreshCw, Send, Sparkles, Workflow } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  Loader2,
+  MessageSquare,
+  RefreshCw,
+  Send,
+  Sparkles,
+  Trash2,
+  Workflow,
+} from 'lucide-react';
 import { useState } from 'react';
 import {
   ApiError,
@@ -8,6 +20,7 @@ import {
 } from '../lib/api';
 import {
   AiAnswer,
+  AiAnswerItem,
   AiAvailability,
   AiTeaching,
   AiTutorTask,
@@ -43,15 +56,132 @@ const TUTOR_TASKS: AiTutorTask[] = [
   'concepts',
 ];
 
-function AnswerCard({ answer, title }: { answer: AiAnswer; title?: string }) {
+function ItemQuotes({ item, sources }: { item: AiAnswerItem; sources: AiAnswer['sources'] }) {
+  const quotes = item.quotes ?? [];
+  if (quotes.length === 0) return null;
+  return (
+    <div className="space-y-1 border-t border-border-subtle pt-2">
+      <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-meta">
+        Verified Provenance Quotes (does not verify factual accuracy)
+      </span>
+      {quotes.map((quote, qi) => {
+        const refNum = item.sources[qi];
+        const src = refNum ? sources[refNum - 1] : undefined;
+        return (
+          <blockquote
+            key={qi}
+            className="rounded border-l-2 border-teal bg-canvas px-2.5 py-1.5 text-[11px] text-navy-muted whitespace-pre-wrap"
+          >
+            &ldquo;{quote}&rdquo;
+            {src && (
+              <span className="ml-1.5 font-mono text-[10px] text-teal-dark">
+                [{refNum}] {src.source} p.{src.page}
+              </span>
+            )}
+          </blockquote>
+        );
+      })}
+    </div>
+  );
+}
+
+function FlashcardDeck({ answer }: { answer: AiAnswer }) {
+  const cards = answer.items ?? [];
+  const [index, setIndex] = useState(0);
+  const [showBack, setShowBack] = useState(false);
+
+  if (cards.length === 0) return null;
+  const safeIndex = Math.min(index, cards.length - 1);
+  const card = cards[safeIndex];
+
+  return (
+    <div className="rounded-xl border border-teal-border bg-surface p-5 space-y-3">
+      <div className="flex items-center justify-between text-xs">
+        <span className="font-semibold text-teal-dark">
+          Flashcard {safeIndex + 1} / {cards.length}
+        </span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            disabled={safeIndex === 0}
+            onClick={() => {
+              setIndex((i) => Math.max(0, i - 1));
+              setShowBack(false);
+            }}
+            aria-label="Previous flashcard"
+            className="rounded border border-border-subtle bg-canvas p-1 text-navy disabled:opacity-40"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={safeIndex >= cards.length - 1}
+            onClick={() => {
+              setIndex((i) => Math.min(cards.length - 1, i + 1));
+              setShowBack(false);
+            }}
+            aria-label="Next flashcard"
+            className="rounded border border-border-subtle bg-canvas p-1 text-navy disabled:opacity-40"
+          >
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-border-subtle bg-canvas p-4 min-h-[96px] space-y-2">
+        <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-meta">
+          Prompt
+        </span>
+        <p className="text-sm font-medium text-navy whitespace-pre-wrap">{card.content}</p>
+      </div>
+
+      {card.answer && (
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={() => setShowBack((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-teal-border bg-teal-soft px-3 py-1.5 text-xs font-semibold text-teal-dark"
+          >
+            {showBack ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+            {showBack ? 'Hide Answer' : 'Reveal Answer'}
+          </button>
+          {showBack && (
+            <div className="rounded-xl border border-emerald-border bg-emerald-soft/60 p-4 text-xs text-navy whitespace-pre-wrap">
+              {card.answer}
+            </div>
+          )}
+        </div>
+      )}
+
+      <ItemQuotes item={card} sources={answer.sources} />
+    </div>
+  );
+}
+
+function AnswerCard({
+  answer,
+  title,
+  flashcardMode = false,
+}: {
+  answer: AiAnswer;
+  title?: string;
+  flashcardMode?: boolean;
+}) {
   const [revealed, setRevealed] = useState<Record<number, boolean>>({});
+  const useDeck = flashcardMode && (answer.items ?? []).length > 0;
 
   return (
     <div className="rounded-xl border border-border-subtle bg-canvas/70 p-4 space-y-3 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-semibold text-navy">{title ?? 'Grounded Response'}</span>
         <div className="flex items-center gap-2 font-mono text-[10px]">
-          <span className="rounded-full border border-teal-border bg-teal-soft px-2 py-0.5 font-semibold text-teal-dark">
+          <span
+            className={`rounded-full border px-2 py-0.5 font-semibold ${
+              answer.status === 'invalid_response'
+                ? 'border-crimson-border bg-crimson-soft text-crimson-text'
+                : 'border-teal-border bg-teal-soft text-teal-dark'
+            }`}
+          >
             status: {answer.status}
           </span>
           {answer.tokens !== null && answer.tokens !== undefined && (
@@ -66,7 +196,16 @@ function AnswerCard({ answer, title }: { answer: AiAnswer; title?: string }) {
         </p>
       )}
 
-      {(answer.items ?? []).length === 0 ? (
+      {answer.status === 'invalid_response' && (
+        <p className="rounded border border-crimson-border bg-crimson-soft/70 px-2.5 py-1.5 text-[11px] text-crimson-text">
+          Generated items were rejected because quote/citation validation failed. Retained source
+          excerpts are shown verbatim below.
+        </p>
+      )}
+
+      {useDeck ? (
+        <FlashcardDeck answer={answer} />
+      ) : (answer.items ?? []).length === 0 ? (
         <p className="text-slate-meta">
           {answer.status === 'insufficient'
             ? 'Insufficient course excerpts matched this query.'
@@ -103,6 +242,7 @@ function AnswerCard({ answer, title }: { answer: AiAnswer; title?: string }) {
                     )}
                   </div>
                 )}
+                <ItemQuotes item={item} sources={answer.sources} />
                 <p className="font-mono text-[10px] text-slate-meta">
                   Citations:{' '}
                   {item.sources
@@ -159,20 +299,18 @@ export function AiTutorView({
   const [error, setError] = useState<ApiError | string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  // Ask state
   const [answer, setAnswer] = useState<AiAnswer | null>(null);
-
-  // Tutor state
   const topicNames = graph?.nodes.map((n) => n.name) ?? [];
   const [selectedTopic, setSelectedTopic] = useState('');
-  const [task, setTask] = useState<AiTutorTask>('beginner');
+  const [task, setTask] = useState<AiTutorTask>('flashcards');
   const [conceptsRaw, setConceptsRaw] = useState('');
   const [waitFlag, setWaitFlag] = useState(true);
   const [step, setStep] = useState(0);
   const [teaching, setTeaching] = useState<AiTeaching | null>(null);
 
-  // Workflow state
-  const [workflowIntent, setWorkflowIntent] = useState<'auto' | Exclude<AiWorkflowIntent, 'assess' | 'plan' | 'recover'>>('auto');
+  const [workflowIntent, setWorkflowIntent] = useState<
+    'auto' | Exclude<AiWorkflowIntent, 'assess' | 'plan' | 'recover'>
+  >('auto');
   const [outcome, setOutcome] = useState<AiWorkflowOutcome | null>(null);
 
   const effectiveTopic =
@@ -184,6 +322,14 @@ export function AiTutorView({
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+
+  const handleClearHistory = () => {
+    setHistory([]);
+    setAnswer(null);
+    setTeaching(null);
+    setOutcome(null);
+    setStep(0);
+  };
 
   const handleAsk = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -268,25 +414,34 @@ export function AiTutorView({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="font-editorial text-2xl font-semibold text-navy">
-            Grounded AI Tutor &amp; Course Q&amp;A
+            Grounded AI Tutor &amp; Flashcards
           </h1>
           <p className="text-xs text-slate-meta">
-            Private course-scoped retrieval, adaptive tutoring, and bounded workflows. Generated
-            content is unverified; extractive passages are shown verbatim.
+            Validated provenance quotes and hidden recall answers. Quotes confirm source origin,
+            not factual or mathematical correctness.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void onRefreshAiStatus()}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-xs font-medium text-navy-muted hover:text-navy"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          Check AI Status
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleClearHistory}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-xs font-medium text-navy-muted hover:text-navy"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Clear Session
+          </button>
+          <button
+            type="button"
+            onClick={() => void onRefreshAiStatus()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-xs font-medium text-navy-muted hover:text-navy"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Check AI Status
+          </button>
+        </div>
       </div>
 
-      {/* Provider availability strip */}
       {aiStatus && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border-subtle bg-surface px-4 py-2.5 text-[11px] font-mono">
           <span className="font-sans font-semibold text-navy-muted">Provider:</span>
@@ -338,7 +493,7 @@ export function AiTutorView({
                   subTab === 'tutor' ? 'bg-navy text-canvas' : 'text-navy-muted hover:text-navy'
                 }`}
               >
-                <Sparkles className="h-3.5 w-3.5" /> Adaptive Tutor
+                <Sparkles className="h-3.5 w-3.5" /> Tutor &amp; Flashcards
               </button>
               <button
                 type="button"
@@ -471,7 +626,9 @@ export function AiTutorView({
                 subTab === 'ask'
                   ? 'Ask a question grounded in your uploaded PDFs…'
                   : subTab === 'tutor'
-                    ? 'Enter your question, concept, or attempted solution…'
+                    ? task === 'flashcards'
+                      ? 'Topic or concept for recall flashcards…'
+                      : 'Enter your question, concept, or attempted solution…'
                     : 'e.g. Review weak topics or Quiz me on Force…'
               }
               className="flex-1 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2 text-sm text-navy focus:border-teal focus:bg-surface"
@@ -482,7 +639,13 @@ export function AiTutorView({
               className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal px-4 py-2 text-xs font-semibold text-canvas hover:bg-teal-dark disabled:opacity-50"
             >
               {isLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-              {subTab === 'ask' ? 'Ask' : subTab === 'tutor' ? 'Start Lesson' : 'Run Workflow'}
+              {subTab === 'ask'
+                ? 'Ask'
+                : subTab === 'tutor'
+                  ? task === 'flashcards'
+                    ? 'Generate Flashcards'
+                    : 'Start Lesson'
+                  : 'Run Workflow'}
             </button>
           </form>
 
@@ -514,7 +677,11 @@ export function AiTutorView({
                   </button>
                 )}
               </div>
-              <AnswerCard answer={teaching.response} title="Tutor Response" />
+              <AnswerCard
+                answer={teaching.response}
+                title={task === 'flashcards' ? 'Flashcard Recall Set' : 'Tutor Response'}
+                flashcardMode={task === 'flashcards'}
+              />
             </div>
           )}
 
@@ -531,27 +698,27 @@ export function AiTutorView({
                   engine: {outcome.engine ?? 'python'}
                 </span>
               </div>
-
               {(outcome.log ?? []).length > 0 && (
                 <p className="text-[11px] font-mono text-slate-meta">
                   Steps: {outcome.log?.join(' → ')}
                 </p>
               )}
-
               {(outcome.review ?? []).length > 0 && (
                 <div className="rounded-xl border border-amber-border bg-amber-soft/45 p-3 text-xs text-navy">
                   <strong>Review queue:</strong> {outcome.review?.join(', ')}
                 </div>
               )}
-
               {(outcome.path ?? []).length > 0 && (
                 <div className="rounded-xl border border-teal-border bg-teal-soft/50 p-3 text-xs text-navy">
                   <strong>Path:</strong> {outcome.path?.join(' → ')}
                 </div>
               )}
-
               {outcome.teaching && (
-                <AnswerCard answer={outcome.teaching.response} title={`Tutor (${outcome.teaching.topic})`} />
+                <AnswerCard
+                  answer={outcome.teaching.response}
+                  title={`Tutor (${outcome.teaching.topic})`}
+                  flashcardMode={task === 'flashcards'}
+                />
               )}
             </div>
           )}

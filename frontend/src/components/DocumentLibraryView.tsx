@@ -89,6 +89,7 @@ export function DocumentLibraryView({
   const [yearRaw, setYearRaw] = useState('');
   const [chunkSizeRaw, setChunkSizeRaw] = useState('200');
   const [overlapRaw, setOverlapRaw] = useState('30');
+  const [useOcr, setUseOcr] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadNotice, setUploadNotice] = useState<DocumentView | null>(null);
   const [uploadError, setUploadError] = useState<ApiError | string | null>(null);
@@ -178,6 +179,7 @@ export function DocumentLibraryView({
         year: parsedYear,
         size,
         overlap,
+        ocr: useOcr,
       });
       setUploadNotice(doc);
       await onDocumentsChanged();
@@ -439,7 +441,26 @@ export function DocumentLibraryView({
                     />
                   </div>
                 </div>
+
+                <label className="flex items-start gap-2 rounded-lg border border-border-subtle bg-canvas px-3 py-2 text-[11px] text-navy-muted cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={useOcr}
+                    onChange={(e) => setUseOcr(e.target.checked)}
+                    className="mt-0.5 accent-teal"
+                  />
+                  <span>
+                    Run local Windows OCR on blank pages (<span className="font-mono">ocr=true</span>
+                    ). Applies only to newly ingested documents; equation layout may be lost.
+                  </span>
+                </label>
               </div>
+
+              {isUploading && useOcr && (
+                <p className="rounded-lg border border-teal-border bg-teal-soft/50 px-3 py-2 text-[11px] text-navy">
+                  Processing local Windows OCR (up to 90s timeout)…
+                </p>
+              )}
 
               {uploadError && <ErrorAlert error={uploadError} onDismiss={() => setUploadError(null)} />}
 

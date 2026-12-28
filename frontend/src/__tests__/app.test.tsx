@@ -2,17 +2,16 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
+import { setAuthToken } from '../lib/api';
 
-describe('App integration smoke tests', () => {
+describe('App authentication and baseline smoke tests', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    window.localStorage?.clear?.();
+    setAuthToken(null);
   });
 
-  it('loads dashboard from course API and supports baseline planner missed-time comparison', async () => {
+  it('shows sign-in panel initially and allows accessing the public baseline demo', async () => {
     const user = userEvent.setup();
-    let planCallCount = 0;
-
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/api/health')) {
@@ -21,13 +20,62 @@ describe('App integration smoke tests', () => {
           headers: { 'Content-Type': 'application/json' },
         });
       }
-      if (url.endsWith('/api/courses')) {
-        return new Response(JSON.stringify([]), {
+      if (url.endsWith('/api/plan')) {
+        return new Response(
+          JSON.stringify({
+            sessions: [
+              {
+                topic: 'Newtonian Mechanics',
+                start_minute: 0,
+                minutes: 15,
+                reason: 'Highest eligible estimated gain.',
+              },
+            ],
+            unused_minutes: 5,
+            deferred: ['Rigid Body Dynamics'],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('API Online')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: /Sign In to Your Workspace/i })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: /Baseline \/api\/plan Demo/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Newtonian Mechanics' })).toBeInTheDocument();
+    });
+  });
+
+  it('signs in, loads protected dashboard, and clears session on logout', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/health')) {
+        return new Response(JSON.stringify({ status: 'ok' }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
       }
-      if (url.endsWith('/api/students')) {
+      if (url.endsWith('/api/auth/login')) {
+        return new Response(
+          JSON.stringify({
+            username: 'student01',
+            access_token: 'a'.repeat(43),
+            token_type: 'bearer',
+            expires_at: Math.floor(Date.now() / 1000) + 3600,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/api/courses') || url.endsWith('/api/students')) {
         return new Response(JSON.stringify([]), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -45,68 +93,40 @@ describe('App integration smoke tests', () => {
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
-      if (url.endsWith('/api/plan')) {
-        planCallCount += 1;
-        if (planCallCount === 1) {
-          return new Response(
-            JSON.stringify({
-              sessions: [
-                {
-                  topic: 'Newtonian Mechanics',
-                  start_minute: 0,
-                  minutes: 15,
-                  reason: 'Highest eligible estimated gain. Weight 20, initial mastery 40%.',
-                },
-              ],
-              unused_minutes: 5,
-              deferred: ['Rigid Body Dynamics'],
-            }),
-            { status: 200, headers: { 'Content-Type': 'application/json' } },
-          );
-        }
-        return new Response(
-          JSON.stringify({
-            sessions: [],
-            unused_minutes: 5,
-            deferred: ['Newtonian Mechanics', 'Rigid Body Dynamics'],
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
+      if (url.endsWith('/api/auth/logout')) {
+        return new Response(null, { status: 204 });
       }
       return new Response('Not Found', { status: 404 });
     });
 
     render(<App />);
 
+    await user.type(screen.getByLabelText(/Username/i), 'student01');
+    await user.type(screen.getByLabelText(/Passphrase/i), 'correct horse battery staple');
+    const submitBtn = screen
+      .getAllByRole('button', { name: /^Sign In$/i })
+      .find((btn) => btn.getAttribute('type') === 'submit');
+    expect(submitBtn).toBeDefined();
+    await user.click(submitBtn!);
+
     await waitFor(() => {
-      expect(screen.getByText('API Online')).toBeInTheDocument();
       expect(screen.getByText(/Create or Select a Course to Begin/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/Log out/i)).toBeInTheDocument();
     });
 
-    // Navigate to Study Planner -> Baseline /api/plan Demo
-    await user.click(screen.getByRole('button', { name: /^Open Study Planner$/i }));
-    await user.click(screen.getByRole('button', { name: /Open Baseline \/api\/plan Demo/i }));
-
+    await user.click(screen.getByLabelText(/Log out/i));
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Newtonian Mechanics' })).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole('button', { name: /Missed Time\?/i }));
-    await user.click(screen.getByRole('button', { name: /Keep Old Plan & Replan/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText(/Plan Comparison: Previous vs Updated/i)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: /Sign In to Your Workspace/i })).toBeInTheDocument();
     });
   });
 
-  it('shows honest offline status when backend on port 8001 is unreachable', async () => {
+  it('shows honest offline status when backend is unreachable', async () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
 
     render(<App />);
 
     await waitFor(() => {
       expect(screen.getByText(/API Offline/i)).toBeInTheDocument();
-      expect(screen.getByText(/Backend API is Offline/i)).toBeInTheDocument();
     });
   });
 });

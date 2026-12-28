@@ -47,9 +47,10 @@ describe('API client error handling', () => {
       '/api/pages',
       expect.objectContaining({
         method: 'POST',
-        headers: expect.objectContaining({ 'Content-Type': 'application/pdf' }),
       }),
     );
+    const headers = fetchMock.mock.calls[0][1]?.headers as Headers;
+    expect(headers.get('Content-Type')).toBe('application/pdf');
   });
 
   it('maps proxy 502 responses to offline ApiError', async () => {

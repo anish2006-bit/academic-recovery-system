@@ -40,6 +40,7 @@ export function PdfReaderView({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [useOcr, setUseOcr] = useState(false);
   const [error, setError] = useState<ApiError | string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -73,7 +74,7 @@ export function PdfReaderView({
     setIsLoading(true);
     try {
       const buffer = await file.arrayBuffer();
-      const extracted = await extractPdfPages(buffer);
+      const extracted = await extractPdfPages(buffer, { ocr: useOcr });
       onPagesLoaded(extracted, file.name, file.size);
       setSearchQuery('');
       setPageFilter('all');
@@ -206,8 +207,17 @@ export function PdfReaderView({
                     Course PDF Reader
                   </h1>
                   <p className="text-xs text-slate-meta">
-                    Unencrypted PDF · Max 10 MB · Up to 200 pages · No OCR yet
+                    Unencrypted PDF · Max 10 MB · Up to 200 pages · Optional local Windows OCR
                   </p>
+                  <label className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] text-navy-muted cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={useOcr}
+                      onChange={(e) => setUseOcr(e.target.checked)}
+                      className="accent-teal"
+                    />
+                    <span>Run local OCR on blank pages (`ocr=true`, may take up to 90s)</span>
+                  </label>
                 </div>
               </div>
 
@@ -251,6 +261,12 @@ export function PdfReaderView({
             </div>
           </div>
 
+          {isLoading && useOcr && (
+            <p className="rounded-xl border border-teal-border bg-teal-soft/50 px-4 py-2.5 text-xs text-navy">
+              Running local Windows OCR on pages without selectable text (up to 90s timeout).
+              Equation layout and handwriting may not be preserved.
+            </p>
+          )}
           {error && <ErrorAlert error={error} onDismiss={() => setError(null)} />}
 
           {/* Document summary & search */}
