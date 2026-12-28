@@ -1,4 +1,4 @@
-﻿import networkx as nx
+import networkx as nx
 from pydantic import BaseModel, Field
 from .planner import Name
 
@@ -15,6 +15,7 @@ class Graph(BaseModel):
     missing: list[str]
     closure: dict[str, list[str]]
     path: list[str]
+    reasons: dict[str, dict[str, str]] = Field(default_factory=dict)
 
 
 def analyze(

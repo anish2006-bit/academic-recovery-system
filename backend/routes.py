@@ -180,11 +180,19 @@ def get_graph(
         else set()
     )
     rows = topics(s, c)
-    return graph.analyze(
+    result = graph.analyze(
         [graph.Node.model_validate(t, from_attributes=True) for t in rows],
         {t.name for t in rows if t.id in known},
         target,
     )
+    names = {row.id: row.name for row in rows}
+    for edge in s.scalars(
+        select(db.Reason).where(db.Reason.topic_id.in_(names.keys()))
+    ):
+        result.reasons.setdefault(names[edge.topic_id], {})[
+            names[edge.parent_id]
+        ] = edge.note
+    return result
 
 
 @router.post(root + "/graph")
@@ -202,6 +210,12 @@ def update_graph(
         else:
             s.add(db.Topic(course_id=c, **node.model_dump()))
     s.flush()
+    by_id = {t.id: t for t in topics(s, c)}
+    for edge in s.scalars(
+        select(db.Reason).where(db.Reason.topic_id.in_(by_id.keys()))
+    ):
+        if by_id[edge.parent_id].name not in by_id[edge.topic_id].requires:
+            s.delete(edge)
     result = get_graph(c, s, None, None)
     if result.missing or len(result.nodes) > 40:
         raise HTTPException(422, dict(missing=result.missing, max_topics=40))
@@ -321,7 +335,9 @@ def delete_course(c: Course, s: DB) -> None:
     plan_ids = select(db.StudyPlan.id).filter_by(course_id=c)
     for table in (db.StudySession, db.Revision):
         s.execute(delete(table).where(table.plan_id.in_(plan_ids)))
-    for table in (db.Attempt, db.Mastery):
+    question_ids = select(db.Diagnostic.id).where(db.Diagnostic.topic_id.in_(topic_ids))
+    s.execute(delete(db.Response).where(db.Response.question_id.in_(question_ids)))
+    for table in (db.Reason, db.Diagnostic, db.Attempt, db.Mastery):
         s.execute(delete(table).where(table.topic_id.in_(topic_ids)))
     for table in (db.StudyPlan, db.Document, db.Topic, db.CourseSettings):
         s.execute(delete(table).filter_by(course_id=c))
@@ -423,3 +439,85 @@ def stored_pages(doc: Stored) -> list[StoredPage]:
     for row in doc.chunks:
         pages[row["page"] - 1].chunks.append(Chunk(**row))
     return pages
+
+
+class TopicPatch(BaseModel):
+    name: Name | None = None
+    requires: list[Name] | None = Field(None, max_length=40)
+    reasons: dict[Name, Annotated[str, Field(min_length=1, max_length=500)]] | None = (
+        None
+    )
+
+
+def find_topic(s: Session, c: int, topic: str) -> db.Topic:
+    row = s.scalar(select(db.Topic).filter_by(course_id=c, name=topic))
+    if not row:
+        raise HTTPException(404, "Unknown topic")
+    return row
+
+
+def rename_in_plans(s: Session, c: int, old: str, new: str) -> None:
+    from sqlalchemy import update
+
+    for plan in s.scalars(select(db.StudyPlan).filter_by(course_id=c)):
+        window = recovery.Create(**plan.settings)
+        names = {t.name for t in window.topics}
+        if old not in names:
+            continue
+        if new in names:
+            raise HTTPException(409, "Name already used in a saved plan")
+        for t in window.topics:
+            if t.name == old:
+                t.name = new
+            t.requires = [new if p == old else p for p in t.requires]
+        plan.settings = window.model_dump()
+        s.execute(
+            update(db.StudySession)
+            .where(db.StudySession.plan_id == plan.id, db.StudySession.topic == old)
+            .values(topic=new)
+        )
+
+
+@router.patch(root + "/graph/{topic:path}")
+def patch_topic(c: Course, s: DB, topic: str, body: TopicPatch) -> graph.Graph:
+    row = find_topic(s, c, topic)
+    if body.name and body.name != topic:
+        if any(t.name == body.name for t in topics(s, c)):
+            raise HTTPException(409, "Topic name already used")
+        rename_in_plans(s, c, topic, body.name)
+        for child in topics(s, c):
+            if topic in child.requires:
+                child.requires = [
+                    body.name if p == topic else p for p in child.requires
+                ]
+        row.name = body.name
+    if body.requires is not None:
+        row.requires = body.requires
+    if body.reasons is not None:
+        if not set(body.reasons).issubset(row.requires):
+            raise HTTPException(422, "Give reasons only for current prerequisites")
+        s.execute(delete(db.Reason).filter_by(topic_id=row.id))
+        for parent, note in body.reasons.items():
+            s.add(
+                db.Reason(
+                    topic_id=row.id, parent_id=find_topic(s, c, parent).id, note=note
+                )
+            )
+    return update_graph(c, s, [graph.Node(name=row.name, requires=row.requires)])
+
+
+@router.delete(root + "/graph/{topic:path}", status_code=204)
+def remove_topic(c: Course, s: DB, topic: str) -> None:
+    row = find_topic(s, c, topic)
+    if any(topic in t.requires for t in topics(s, c)):
+        raise HTTPException(409, "Remove dependent edges first")
+    for table in (db.Mastery, db.Attempt, db.Diagnostic):
+        if s.scalar(select(table.id).filter_by(topic_id=row.id).limit(1)):
+            raise HTTPException(409, "Topic has assessment records")
+    if any(
+        any(t["name"] == topic for t in plan.settings["topics"])
+        for plan in s.scalars(select(db.StudyPlan).filter_by(course_id=c))
+    ):
+        raise HTTPException(409, "Topic belongs to a saved plan")
+    s.execute(delete(db.Reason).filter_by(topic_id=row.id))
+    s.delete(row)

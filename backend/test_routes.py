@@ -220,3 +220,61 @@ class Routes(TestCase):
         self.assertEqual(self.client.delete(root).status_code, 204)
         self.assertEqual(self.client.get("/api/courses").json(), [second])
         self.assertEqual(self.client.get("/api/plans/1/revisions").status_code, 404)
+
+    def test_diagnostics_and_renaming(self):
+        root = "/api/courses/1"
+        graph = root + "/graph"
+        bank = root + "/diagnostics"
+        self.client.post(
+            graph, json=[dict(name="A"), dict(name="B", requires=["A"]), dict(name="C")]
+        )
+        self.assertEqual(self.client.delete(graph + "/A").status_code, 409)
+        self.assertEqual(self.client.delete(graph + "/C").status_code, 204)
+        self.client.patch(graph + "/B", json=dict(reasons={"A": "foundation"}))
+        self.assertEqual(
+            self.client.patch(graph + "/A", json=dict(requires=["B"])).status_code, 422
+        )
+        question = self.client.post(
+            bank,
+            json=dict(
+                topic="A",
+                text="1+1?",
+                choices=["1", "2"],
+                correct_index=1,
+                rubric="addition",
+            ),
+        ).json()
+        self.assertNotIn("correct_index", question)
+        self.assertEqual(self.client.get(bank).json(), [question])
+        url = bank + "/1/grade"
+        self.assertEqual(
+            self.client.post(url, json=dict(student="u", choice=2)).status_code, 422
+        )
+        self.assertTrue(
+            self.client.post(url, json=dict(student="u", choice=1)).json()["correct"]
+        )
+        plan = self.client.post(
+            root + "/optimize",
+            json=dict(
+                student="u",
+                available_minutes=30,
+                topics=[dict(name="A", weight=1, minutes=15, mastery=0)],
+            ),
+        ).json()
+        renamed = self.client.patch(graph + "/A", json={"name": "Z"}).json()
+        self.assertEqual(renamed["reasons"], {"B": {"Z": "foundation"}})
+        self.assertEqual(self.client.get(bank).json()[0]["topic"], "Z")
+        self.assertEqual(
+            self.client.get(root + "/mastery?student=u").json()["topics"]["Z"][
+                "correct"
+            ],
+            1,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/plans/1/recover",
+                json=dict(session_id=plan["after"][0]["id"], status="missed"),
+            ).json()["after"][0]["topic"],
+            "Z",
+        )
+        self.assertEqual(self.client.delete(root).status_code, 204)

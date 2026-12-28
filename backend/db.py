@@ -109,3 +109,28 @@ def session() -> Iterator[Session]:
     )
     with factory.begin() as db:
         yield db
+
+
+class Diagnostic(Base):
+    __tablename__ = "diagnostics"
+    topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id"), index=True)
+    text: Mapped[str]
+    choices: Mapped[list] = mapped_column(JSON)
+    correct_index: Mapped[int]
+    rubric: Mapped[str | None]
+
+
+class Response(Base):
+    __tablename__ = "diagnostic_responses"
+    question_id: Mapped[int] = mapped_column(ForeignKey("diagnostics.id"), index=True)
+    student: Mapped[str]
+    choice: Mapped[int]
+    correct: Mapped[bool]
+
+
+class Reason(Base):
+    __tablename__ = "edge_reasons"
+    __table_args__ = (UniqueConstraint("topic_id", "parent_id"),)
+    topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id"))
+    parent_id: Mapped[int] = mapped_column(ForeignKey("topics.id"))
+    note: Mapped[str]
