@@ -1,4 +1,4 @@
-﻿import os
+import os
 from collections.abc import Iterator
 from functools import lru_cache
 from sqlalchemy import JSON, ForeignKey, UniqueConstraint, create_engine, event
@@ -16,6 +16,13 @@ class Course(Base):
 
 class CourseItem:
     course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), index=True)
+
+
+class CourseSettings(CourseItem, Base):
+    __tablename__ = "course_settings"
+    __table_args__ = (UniqueConstraint("course_id"),)
+    exam_at: Mapped[str | None]
+    daily_minutes: Mapped[int | None]
 
 
 class Document(CourseItem, Base):

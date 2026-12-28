@@ -1,6 +1,8 @@
-﻿import os
+import os
 from functools import lru_cache
 from typing import Annotated
+from pydantic import AwareDatetime, Field
+from sqlalchemy import delete
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -13,7 +15,16 @@ router = APIRouter(prefix="/api")
 DB = Annotated[Session, Depends(db.session)]
 
 
-class CourseInput(BaseModel):
+class Goals(BaseModel):
+    exam_at: AwareDatetime | None = None
+    daily_minutes: int | None = Field(None, ge=0, le=1440)
+
+
+class CoursePatch(Goals):
+    name: Name | None = None
+
+
+class CourseInput(Goals):
     name: Name
 
 
@@ -21,19 +32,36 @@ class CourseView(CourseInput):
     id: int
 
 
+def course_view(s: Session, row: db.Course, changes: Goals | None = None) -> CourseView:
+    settings = s.scalar(select(db.CourseSettings).filter_by(course_id=row.id))
+    if changes and changes.model_fields_set & {"exam_at", "daily_minutes"}:
+        if not settings:
+            settings = db.CourseSettings(course_id=row.id)
+            s.add(settings)
+        if "exam_at" in changes.model_fields_set:
+            settings.exam_at = changes.exam_at.isoformat() if changes.exam_at else None
+        if "daily_minutes" in changes.model_fields_set:
+            settings.daily_minutes = changes.daily_minutes
+    return CourseView(
+        id=row.id,
+        name=row.name,
+        exam_at=settings.exam_at if settings else None,
+        daily_minutes=settings.daily_minutes if settings else None,
+    )
+
+
 @router.post("/courses")
 def create_course(body: CourseInput, s: DB) -> CourseView:
     row = db.Course(name=body.name)
     s.add(row)
     s.flush()
-    return CourseView.model_validate(row, from_attributes=True)
+    return course_view(s, row, body)
 
 
 @router.get("/courses")
 def courses(s: DB) -> list[CourseView]:
     return [
-        CourseView.model_validate(c, from_attributes=True)
-        for c in s.scalars(select(db.Course).order_by(db.Course.id))
+        course_view(s, c) for c in s.scalars(select(db.Course).order_by(db.Course.id))
     ]
 
 
@@ -265,3 +293,70 @@ def revisions(plan_id: int, s: DB) -> list[recovery.Change]:
             select(db.Revision).filter_by(plan_id=plan_id).order_by(db.Revision.id)
         )
     ]
+
+
+@router.patch(root)
+def patch_course(c: Course, s: DB, body: CoursePatch) -> CourseView:
+    row = s.get(db.Course, c)
+    if "name" in body.model_fields_set:
+        if not body.name:
+            raise HTTPException(422, "Name cannot be null")
+        row.name = body.name
+    return course_view(s, row, body)
+
+
+@router.delete(root, status_code=204)
+def delete_course(c: Course, s: DB) -> None:
+    topic_ids = select(db.Topic.id).filter_by(course_id=c)
+    plan_ids = select(db.StudyPlan.id).filter_by(course_id=c)
+    for table in (db.StudySession, db.Revision):
+        s.execute(delete(table).where(table.plan_id.in_(plan_ids)))
+    for table in (db.Attempt, db.Mastery):
+        s.execute(delete(table).where(table.topic_id.in_(topic_ids)))
+    for table in (db.StudyPlan, db.Document, db.Topic, db.CourseSettings):
+        s.execute(delete(table).filter_by(course_id=c))
+    s.delete(s.get(db.Course, c))
+
+
+class SavedPlan(BaseModel):
+    plan_id: int
+    student: str
+    algorithm: str
+    status: str
+    latest: recovery.Change
+
+
+@router.get(root + "/plans")
+def saved_plans(c: Course, s: DB, student: Name) -> list[SavedPlan]:
+    latest = (
+        select(db.Revision.id)
+        .where(db.Revision.plan_id == db.StudyPlan.id)
+        .order_by(db.Revision.id.desc())
+        .limit(1)
+        .correlate(db.StudyPlan)
+        .scalar_subquery()
+    )
+    rows = s.execute(
+        select(db.StudyPlan, db.Revision)
+        .join(db.Revision, db.Revision.id == latest)
+        .where(db.StudyPlan.course_id == c, db.StudyPlan.student == student)
+        .order_by(db.StudyPlan.id.desc())
+    )
+    result = []
+    for plan, revision in rows:
+        change = recovery.Change(**revision.change)
+        status = (
+            "active"
+            if change.after
+            else "incomplete" if change.allocation.deferred else "completed"
+        )
+        result.append(
+            SavedPlan(
+                plan_id=plan.id,
+                student=student,
+                algorithm=plan.settings["algorithm"],
+                status=status,
+                latest=change,
+            )
+        )
+    return result

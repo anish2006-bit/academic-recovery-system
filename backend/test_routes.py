@@ -137,3 +137,45 @@ class Routes(TestCase):
         self.assertEqual(
             self.client.post("/api/ai/solve", json=problem).json()["status"], "exact"
         )
+
+    def test_courses_and_plans(self):
+        root = "/api/courses/1"
+        date = "2027-01-02T12:00:00+05:30"
+        second = self.client.post(
+            "/api/courses", json=dict(name="Other", exam_at=date)
+        ).json()
+        self.assertEqual(second["exam_at"], date)
+        self.client.patch(root, json=dict(exam_at=date, daily_minutes=80))
+        updated = self.client.patch(root, json=dict(name="New")).json()
+        self.assertEqual(
+            (updated["name"], updated["exam_at"], updated["daily_minutes"]),
+            ("New", date, 80),
+        )
+        self.assertIsNone(
+            self.client.patch(root, json=dict(exam_at=None)).json()["exam_at"]
+        )
+        self.assertEqual(
+            self.client.patch(root, json=dict(exam_at="2027-01-01T10:00")).status_code,
+            422,
+        )
+        plan = self.client.post(
+            root + "/optimize",
+            json=dict(
+                student="s",
+                available_minutes=15,
+                topics=[dict(name="A", mastery=0, weight=1, minutes=15)],
+            ),
+        ).json()
+        self.assertEqual(
+            self.client.get(root + "/plans?student=s").json()[0]["latest"], plan
+        )
+        self.assertFalse(self.client.get(root + "/plans?student=t").json())
+        self.client.post(
+            "/api/plans/1/recover", json=dict(session_id=1, status="completed")
+        )
+        self.assertEqual(
+            self.client.get(root + "/plans?student=s").json()[0]["status"], "completed"
+        )
+        self.assertEqual(self.client.delete(root).status_code, 204)
+        self.assertEqual(self.client.get("/api/courses").json(), [second])
+        self.assertEqual(self.client.get("/api/plans/1/revisions").status_code, 404)
