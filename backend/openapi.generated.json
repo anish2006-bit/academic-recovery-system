@@ -63,7 +63,20 @@
       "post": {
         "summary": "Extract Pages",
         "operationId": "extract_pages_api_pages_post",
+        "parameters": [
+          {
+            "name": "ocr",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Ocr"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/pdf": {
               "schema": {
@@ -72,8 +85,7 @@
                 "title": "Pdf"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -81,10 +93,10 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/Page"
                   },
-                  "type": "array",
                   "title": "Response Extract Pages Api Pages Post"
                 }
               }
@@ -377,6 +389,16 @@
               "minimum": 0,
               "default": 30,
               "title": "Overlap"
+            }
+          },
+          {
+            "name": "ocr",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Ocr"
             }
           }
         ],

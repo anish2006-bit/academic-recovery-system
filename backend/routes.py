@@ -119,12 +119,13 @@ def upload(
     year: int | None = Query(None, ge=1000, le=9999),
     size: int = Query(200, ge=1, le=1000),
     overlap: int = Query(30, ge=0),
+    ocr: bool = False,
 ) -> DocumentView:
     if overlap >= size or size - overlap < max(1, size // 10):
         raise HTTPException(422, "Require a chunk stride of at least 10%")
     if existing := documents.find_duplicate(s, c, pdf):
         return view(existing, duplicate=True)
-    pages = extract_pages(pdf)
+    pages = extract_pages(pdf, ocr=ocr)
     return view(
         documents.ingest(
             s, c, source, pdf, [p.text for p in pages], size, overlap, kind, year
