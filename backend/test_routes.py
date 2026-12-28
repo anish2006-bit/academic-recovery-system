@@ -480,3 +480,26 @@ class Routes(TestCase):
                 ],
                 3,
             )
+
+    def test_revision_export(self):
+        root = "/api/courses/1"
+        self.client.post(
+            root + "/lectures/transcript?source=notes",
+            content="00:12 Force. F = ma.",
+            headers={"Content-Type": "text/plain"},
+        )
+        for mode, expected in [
+            ("formulas", "F = ma"),
+            ("notes", "Key sentences"),
+            ("examples", "12 N"),
+        ]:
+            response = self.client.get(
+                root + "/revision", params=dict(topic="Force", mode=mode)
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertIn(expected, response.text)
+            self.assertIn("12 s", response.text)
+            self.assertIn("attachment", response.headers["content-disposition"])
+        self.assertEqual(
+            self.client.get(root + "/revision?topic=unknown").status_code, 422
+        )
