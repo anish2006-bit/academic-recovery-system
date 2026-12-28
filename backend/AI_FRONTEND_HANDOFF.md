@@ -71,3 +71,42 @@ Set environment variables outside the client. The placeholder file is not loaded
 
 HTTP 404 indicates missing records, 409 a concurrent change, 422 invalid input, 503 a missing local retrieval model. Retry searches with bm25 and rerank=false. Generation failures return unavailable, invalid_response or rate_limited with retained excerpts. Do not retry writes automatically. The workflow can return unavailable for missing models.
 
+
+## Course dashboard and library integration
+
+The following paths use /api/courses/{course} as their prefix unless they start with /api. Existing clients may omit all new optional fields. Use the generated OpenAPI types. Database initialization creates additional tables for settings, rationales and diagnostic records without changing existing columns. Back up local data before deploying an updated build.
+
+### Dashboard
+
+- POST /api/courses accepts `{"name":"Mechanics","exam_at":"2027-05-20T09:30:00+05:30","daily_minutes":90}`. GET /api/courses and the creation response include id, name, exam_at and daily_minutes. Use a timezone-aware ISO timestamp. Compute the countdown in the client.
+- PATCH /api/courses/{course} accepts any subset of those fields. Omitted settings stay unchanged. Send null to clear either setting.
+- DELETE /api/courses/{course} returns 204. Confirm in the UI before calling. It permanently removes associated documents, topics, diagnostics, attempts, mastery, plans and revisions in one transaction.
+- GET /plans?student=s returns newest first. Each item contains plan_id, student, algorithm, status (active, incomplete or completed) and latest (the full Change snapshot). Use latest.after for pending IDs. GET /api/plans/{plan_id}/revisions remains available.
+- GET /api/students returns sorted distinct student identifiers from saved attempts, mastery and plans. These are local identifiers without authentication.
+
+### Documents and exam papers
+
+- POST /documents returns duplicate=true when identical bytes already exist in that course. Original metadata wins. The list endpoint defaults duplicate to false.
+- PATCH /documents/{document_id} accepts `{"kind":"exam","year":2025}` or either field alone. Pass null to clear year. DELETE /documents/{document_id} returns 204. Both operations are course-scoped.
+- GET /documents/{document_id}/pages returns an array of `{"page":1,"text":"Example","chunks":[{"start":0,"text":"Example"}]}`. Page numbers start at one. Chunk offsets count words from zero. Blank pages remain in the response.
+- GET /search?q=force&hybrid=true now shares the encoder with /ai/search. The advanced interpreter automatically detects .venv/advanced/minilm when neither model variable is set. Explicit MINILM_DIR takes priority. Run the updated backend with the advanced interpreter for ONNX support. An already-running process keeps its old code. If unavailable, retry without hybrid.
+- GET /pyq?years=2023&years=2025&pattern=standard filters before grouping and weighting. Omit years to include undated exams. Other patterns are parenthesized for (1) and numbered for 1 followed by whitespace. coverage reports document_id, questions and unparsed_lines per paper. Unparsed counts nonblank lines before the first match on each page, including headers. Subsequent lines are treated as continuations.
+
+### Graph and diagnostics
+
+- PATCH /graph/{topic} accepts `{"name":"Momentum","requires":["Force"],"reasons":{"Force":"Impulse changes momentum"}}`. Encode the original topic name in the URL. Supplying requires replaces that list. Supplying reasons replaces the notes for that child. GET /graph exposes reasons keyed by child then prerequisite. Renames retain topic IDs and update dependent edges and live plan settings. Historical revision snapshots keep the names used at the time.
+- DELETE /graph/{topic} returns 204 or 409 for dependent topics, saved plans or assessment records. Remove incoming references from dependents first. Cycles and invalid graphs return 422.
+- POST /diagnostics accepts `{"topic":"Force","text":"SI unit of force?","choices":["Joule","Newton"],"correct_index":1,"rubric":"Force is measured in newtons."}`. Returns id, topic, text and choices. GET /diagnostics?topic=Force lists questions without answer keys. Omit topic to list all.
+- POST /diagnostics/{question_id}/grade accepts `{"student":"s","choice":1}`. Indices start at zero. Returns correct, rubric and mastery. Each submission records one attempt and updates both mastery models. Do not additionally submit /assessments. GET /mastery includes bkt_calibrated=false.
+
+### Read-only comparison
+
+POST /compare?lost_minutes=30 accepts the same JSON as /optimize. Omit algorithm. All four methods run using the same stored mastery and saved prerequisite checks. Example body
+
+```json
+{"student":"s","available_minutes":90,"topics":[{"name":"Force","weight":2,"mastery":0,"minutes":45}]}
+```
+
+The response is keyed by equal, priority, marginal and dp. Each value contains allocation, runtime_ms, constraint_violations, utilization_pct and recovery. Server timing covers the allocator only. Utilization is study minutes divided by available minutes, excluding breaks and revision from the numerator. Recovery is null unless lost_minutes is supplied. It repeats the measurement after losing the start of the window with the initial allocation as the disruption reference. No plan or revision is written. Save only the selected method through /optimize.
+
+See BACKEND_LIMITATIONS.md for outstanding requests.
