@@ -27,6 +27,24 @@ describe('App integration smoke tests', () => {
           headers: { 'Content-Type': 'application/json' },
         });
       }
+      if (url.endsWith('/api/students')) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/ai/status')) {
+        return new Response(
+          JSON.stringify({
+            provider: 'disabled',
+            private_generation: false,
+            dense: true,
+            reranker: false,
+            local_available: null,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
       if (url.endsWith('/api/plan')) {
         planCallCount += 1;
         if (planCallCount === 1) {

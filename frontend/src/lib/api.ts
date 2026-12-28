@@ -1,8 +1,23 @@
 import {
+  AiAnswer,
+  AiAskRequest,
+  AiAvailability,
+  AiLessonRequest,
+  AiSearchQuery,
+  AiSolveRequest,
+  AiSolveResult,
+  AiTeaching,
+  AiWorkflowAction,
+  AiWorkflowOutcome,
   AssessmentInput,
+  ComparisonResult,
   CourseInput,
+  CoursePatch,
   CourseView,
+  DiagnosticGrade,
+  DiagnosticSubmission,
   DocumentKind,
+  DocumentPatch,
   DocumentView,
   FastApiValidationErrorItem,
   GraphNode,
@@ -10,14 +25,21 @@ import {
   HealthResponse,
   MasteryEstimate,
   MasteryProfile,
+  NewDiagnosticQuestion,
   OptimizeRequest,
+  OptimizerAlgorithm,
   PdfPage,
   PlanChangeResponse,
   PlanRequest,
   PlanResponse,
   PyqHistoryResponse,
+  PyqPattern,
   RecoveryReport,
+  SavedPlan,
   SearchHit,
+  StoredDiagnosticQuestion,
+  StoredPage,
+  TopicPatch,
   TopicRequest,
 } from '../types/api';
 
@@ -65,7 +87,7 @@ function cleanPydanticMessage(msg: string): string {
 function getValidationActionHint(messages: string[]): string {
   const joined = messages.join(' ').toLowerCase();
   if (joined.includes('cyclic') || joined.includes('cycle')) {
-    return 'Remove one prerequisite edge in the cycle so every topic forms a valid dependency order, then retry.';
+    return 'Remove one prerequisite edge in the cycle so topics form a valid dependency order, then retry.';
   }
   if (joined.includes('saved prerequisites')) {
     return 'Include all prerequisites saved in the course knowledge graph for each topic before optimizing.';
@@ -112,7 +134,7 @@ async function parseErrorResponse(
       status: response.status,
       kind: 'offline',
       actionHint:
-        'Start the updated backend on port 8001 using `.venv\\Scripts\\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8001`, then retry.',
+        'Start the advanced backend on port 8002 using `.venv\\advanced\\Scripts\\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8002`, then retry.',
       details: textFallback ? [textFallback.slice(0, 200)] : [],
       rawBody: body ?? textFallback,
     });
@@ -128,7 +150,7 @@ async function parseErrorResponse(
       status: 503,
       kind: 'unavailable',
       actionHint:
-        'Hybrid semantic search requires optional requirements-ml.txt and LOCAL_EMBEDDINGS. Disable hybrid mode to use offline BM25 search.',
+        'Retry with BM25 keyword search (rerank disabled) or configure the missing local model directory before starting the backend.',
       rawBody: body ?? textFallback,
     });
   }
@@ -142,7 +164,7 @@ async function parseErrorResponse(
       message: detail,
       status: 404,
       kind: 'not_found',
-      actionHint: 'Refresh the list to verify the course, topic, or plan ID still exists.',
+      actionHint: 'Refresh the list to verify the course, document, topic, or plan ID still exists.',
       rawBody: body,
     });
   }
@@ -151,13 +173,13 @@ async function parseErrorResponse(
     const detail =
       body && typeof body === 'object' && 'detail' in body && typeof (body as { detail: unknown }).detail === 'string'
         ? (body as { detail: string }).detail
-        : 'This session state is out of date.';
+        : 'Operation conflicts with existing records.';
     return new ApiError({
       message: detail,
       status: 409,
       kind: 'conflict',
       actionHint:
-        'Only the first pending session can be reported. Refresh revision history to sync the latest pending session IDs.',
+        'If deleting a topic, remove dependent edges first. For recovery conflicts, refresh revision history to sync the latest pending session ID.',
       rawBody: body,
     });
   }
@@ -230,7 +252,7 @@ async function parseErrorResponse(
     message: `Request failed (HTTP ${response.status}): ${genericDetail.slice(0, 240)}`,
     status: response.status,
     kind: 'server',
-    actionHint: 'Check the backend terminal output on port 8001 for details, then try again.',
+    actionHint: 'Check the backend terminal output on port 8002 for details, then try again.',
     rawBody: body ?? textFallback,
   });
 }
@@ -243,7 +265,7 @@ function toOfflineError(err: unknown): ApiError {
     status: null,
     kind: 'offline',
     actionHint:
-      'Start the backend at http://127.0.0.1:8001 using `.venv\\Scripts\\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8001`, then click Retry.',
+      'Start the backend at http://127.0.0.1:8002 using `.venv\\advanced\\Scripts\\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8002`, then click Retry.',
     details: [rawMessage],
   });
 }
@@ -265,6 +287,23 @@ async function fetchJson<T>(
       throw await parseErrorResponse(response, topics);
     }
     return (await response.json()) as T;
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+    throw toOfflineError(err);
+  }
+}
+
+async function fetchVoid(url: string, init: RequestInit = {}): Promise<void> {
+  try {
+    const response = await fetch(url, {
+      ...init,
+      headers: { Accept: 'application/json', ...(init.headers ?? {}) },
+    });
+    if (!response.ok) {
+      throw await parseErrorResponse(response);
+    }
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw err;
@@ -309,7 +348,7 @@ export async function extractPdfPages(
   });
 }
 
-// --- Courses ---
+// --- Courses & Students ---
 
 export async function listCourses(signal?: AbortSignal): Promise<CourseView[]> {
   return fetchJson<CourseView[]>('/api/courses', { method: 'GET', signal });
@@ -320,6 +359,39 @@ export async function createCourse(input: CourseInput, signal?: AbortSignal): Pr
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
+    signal,
+  });
+}
+
+export async function patchCourse(
+  courseId: number,
+  patch: CoursePatch,
+  signal?: AbortSignal,
+): Promise<CourseView> {
+  return fetchJson<CourseView>(`/api/courses/${courseId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+    signal,
+  });
+}
+
+export async function deleteCourse(courseId: number, signal?: AbortSignal): Promise<void> {
+  return fetchVoid(`/api/courses/${courseId}`, { method: 'DELETE', signal });
+}
+
+export async function listStudents(signal?: AbortSignal): Promise<string[]> {
+  return fetchJson<string[]>('/api/students', { method: 'GET', signal });
+}
+
+export async function listSavedPlans(
+  courseId: number,
+  student: string,
+  signal?: AbortSignal,
+): Promise<SavedPlan[]> {
+  const params = new URLSearchParams({ student });
+  return fetchJson<SavedPlan[]>(`/api/courses/${courseId}/plans?${params.toString()}`, {
+    method: 'GET',
     signal,
   });
 }
@@ -361,6 +433,42 @@ export async function listCourseDocuments(
   signal?: AbortSignal,
 ): Promise<DocumentView[]> {
   return fetchJson<DocumentView[]>(`/api/courses/${courseId}/documents`, {
+    method: 'GET',
+    signal,
+  });
+}
+
+export async function patchCourseDocument(
+  courseId: number,
+  documentId: number,
+  patch: DocumentPatch,
+  signal?: AbortSignal,
+): Promise<DocumentView> {
+  return fetchJson<DocumentView>(`/api/courses/${courseId}/documents/${documentId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+    signal,
+  });
+}
+
+export async function deleteCourseDocument(
+  courseId: number,
+  documentId: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  return fetchVoid(`/api/courses/${courseId}/documents/${documentId}`, {
+    method: 'DELETE',
+    signal,
+  });
+}
+
+export async function fetchDocumentPages(
+  courseId: number,
+  documentId: number,
+  signal?: AbortSignal,
+): Promise<StoredPage[]> {
+  return fetchJson<StoredPage[]>(`/api/courses/${courseId}/documents/${documentId}/pages`, {
     method: 'GET',
     signal,
   });
@@ -413,16 +521,53 @@ export async function upsertCourseGraph(
   });
 }
 
+export async function patchCourseTopic(
+  courseId: number,
+  originalTopicName: string,
+  patch: TopicPatch,
+  signal?: AbortSignal,
+): Promise<GraphResponse> {
+  return fetchJson<GraphResponse>(
+    `/api/courses/${courseId}/graph/${encodeURIComponent(originalTopicName)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+      signal,
+    },
+  );
+}
+
+export async function deleteCourseTopic(
+  courseId: number,
+  topicName: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  return fetchVoid(`/api/courses/${courseId}/graph/${encodeURIComponent(topicName)}`, {
+    method: 'DELETE',
+    signal,
+  });
+}
+
 // --- Previous-Year Question Analytics ---
 
 export async function fetchPyqHistory(
   courseId: number,
-  options: { decay?: number; threshold?: number } = {},
+  options: {
+    decay?: number;
+    threshold?: number;
+    years?: number[];
+    pattern?: PyqPattern;
+  } = {},
   signal?: AbortSignal,
 ): Promise<PyqHistoryResponse> {
   const params = new URLSearchParams();
   if (options.decay !== undefined) params.set('decay', String(options.decay));
   if (options.threshold !== undefined) params.set('threshold', String(options.threshold));
+  if (options.pattern) params.set('pattern', options.pattern);
+  for (const year of options.years ?? []) {
+    params.append('years', String(year));
+  }
   const suffix = params.toString() ? `?${params.toString()}` : '';
   return fetchJson<PyqHistoryResponse>(`/api/courses/${courseId}/pyq${suffix}`, {
     method: 'GET',
@@ -457,7 +602,51 @@ export async function fetchMasteryProfile(
   });
 }
 
-// --- Optimizer & Adaptive Recovery ---
+export async function createDiagnosticQuestion(
+  courseId: number,
+  question: NewDiagnosticQuestion,
+  signal?: AbortSignal,
+): Promise<StoredDiagnosticQuestion> {
+  return fetchJson<StoredDiagnosticQuestion>(`/api/courses/${courseId}/diagnostics`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(question),
+    signal,
+  });
+}
+
+export async function listDiagnosticQuestions(
+  courseId: number,
+  topic?: string,
+  signal?: AbortSignal,
+): Promise<StoredDiagnosticQuestion[]> {
+  const params = new URLSearchParams();
+  if (topic?.trim()) params.set('topic', topic.trim());
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+  return fetchJson<StoredDiagnosticQuestion[]>(`/api/courses/${courseId}/diagnostics${suffix}`, {
+    method: 'GET',
+    signal,
+  });
+}
+
+export async function gradeDiagnosticQuestion(
+  courseId: number,
+  questionId: number,
+  submission: DiagnosticSubmission,
+  signal?: AbortSignal,
+): Promise<DiagnosticGrade> {
+  return fetchJson<DiagnosticGrade>(
+    `/api/courses/${courseId}/diagnostics/${questionId}/grade`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(submission),
+      signal,
+    },
+  );
+}
+
+// --- Optimizer, Adaptive Recovery & Read-Only Comparison ---
 
 export async function optimizeCoursePlan(
   courseId: number,
@@ -466,6 +655,29 @@ export async function optimizeCoursePlan(
 ): Promise<PlanChangeResponse> {
   return fetchJson<PlanChangeResponse>(
     `/api/courses/${courseId}/optimize`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    },
+    payload.topics,
+  );
+}
+
+export async function compareCoursePlans(
+  courseId: number,
+  payload: Omit<OptimizeRequest, 'algorithm'>,
+  lostMinutes?: number | null,
+  signal?: AbortSignal,
+): Promise<Record<OptimizerAlgorithm, ComparisonResult>> {
+  const params = new URLSearchParams();
+  if (lostMinutes !== undefined && lostMinutes !== null) {
+    params.set('lost_minutes', String(lostMinutes));
+  }
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+  return fetchJson<Record<OptimizerAlgorithm, ComparisonResult>>(
+    `/api/courses/${courseId}/compare${suffix}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -495,6 +707,84 @@ export async function fetchPlanRevisions(
 ): Promise<PlanChangeResponse[]> {
   return fetchJson<PlanChangeResponse[]>(`/api/plans/${planId}/revisions`, {
     method: 'GET',
+    signal,
+  });
+}
+
+// --- AI Assistance, Search, Tutor, Workflow & Solver ---
+
+export async function fetchAiStatus(
+  probe = false,
+  signal?: AbortSignal,
+): Promise<AiAvailability> {
+  const suffix = probe ? '?probe=true' : '';
+  return fetchJson<AiAvailability>(`/api/ai/status${suffix}`, { method: 'GET', signal });
+}
+
+export async function solveStudyProblem(
+  problem: AiSolveRequest,
+  signal?: AbortSignal,
+): Promise<AiSolveResult> {
+  return fetchJson<AiSolveResult>(
+    '/api/ai/solve',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(problem),
+      signal,
+    },
+    problem.topics,
+  );
+}
+
+export async function aiSearchCourseDocuments(
+  courseId: number,
+  query: AiSearchQuery,
+  signal?: AbortSignal,
+): Promise<SearchHit[]> {
+  return fetchJson<SearchHit[]>(`/api/courses/${courseId}/ai/search`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(query),
+    signal,
+  });
+}
+
+export async function askCourseDocuments(
+  courseId: number,
+  request: AiAskRequest,
+  signal?: AbortSignal,
+): Promise<AiAnswer> {
+  return fetchJson<AiAnswer>(`/api/courses/${courseId}/ai/ask`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+    signal,
+  });
+}
+
+export async function tutorCourseTopic(
+  courseId: number,
+  lesson: AiLessonRequest,
+  signal?: AbortSignal,
+): Promise<AiTeaching> {
+  return fetchJson<AiTeaching>(`/api/courses/${courseId}/ai/tutor`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(lesson),
+    signal,
+  });
+}
+
+export async function runCourseWorkflow(
+  courseId: number,
+  action: AiWorkflowAction,
+  signal?: AbortSignal,
+): Promise<AiWorkflowOutcome> {
+  return fetchJson<AiWorkflowOutcome>(`/api/courses/${courseId}/ai/workflow`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(action),
     signal,
   });
 }

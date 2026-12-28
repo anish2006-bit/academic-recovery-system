@@ -1,6 +1,5 @@
 /**
- * TypeScript contract mirrored from backend/openapi.generated.json.
- * Original stateless /api/health, /api/plan, and /api/pages types are preserved.
+ * TypeScript contract mirrored from backend/openapi.generated.json (port 8002).
  */
 
 export interface TopicRequest {
@@ -50,14 +49,28 @@ export interface HttpValidationError {
   detail: FastApiValidationErrorItem[] | string | Record<string, unknown>;
 }
 
+// --- Courses ---
+
 export interface CourseInput {
   name: string;
+  exam_at?: string | null;
+  daily_minutes?: number | null;
+}
+
+export interface CoursePatch {
+  name?: string | null;
+  exam_at?: string | null;
+  daily_minutes?: number | null;
 }
 
 export interface CourseView {
   id: number;
   name: string;
+  exam_at?: string | null;
+  daily_minutes?: number | null;
 }
+
+// --- Documents & Retrieval ---
 
 export type DocumentKind = 'notes' | 'assignment' | 'exam' | 'syllabus';
 
@@ -69,6 +82,23 @@ export interface DocumentView {
   pages: number;
   empty_pages: number[];
   chunks: number;
+  duplicate?: boolean;
+}
+
+export interface DocumentPatch {
+  kind?: DocumentKind | null;
+  year?: number | null;
+}
+
+export interface StoredChunk {
+  start: number;
+  text: string;
+}
+
+export interface StoredPage {
+  page: number;
+  text: string;
+  chunks: StoredChunk[];
 }
 
 export interface SearchHit {
@@ -80,9 +110,17 @@ export interface SearchHit {
   score: number;
 }
 
+// --- Knowledge Graph ---
+
 export interface GraphNode {
   name: string;
   requires: string[];
+}
+
+export interface TopicPatch {
+  name?: string | null;
+  requires?: string[] | null;
+  reasons?: Record<string, string> | null;
 }
 
 export interface GraphResponse {
@@ -92,6 +130,17 @@ export interface GraphResponse {
   missing: string[];
   closure: Record<string, string[]>;
   path: string[];
+  reasons?: Record<string, Record<string, string>>;
+}
+
+// --- PYQ Analytics ---
+
+export type PyqPattern = 'standard' | 'parenthesized' | 'numbered';
+
+export interface PyqCoverage {
+  document_id: number;
+  questions: number;
+  unparsed_lines: number;
 }
 
 export interface PyqQuestion {
@@ -107,6 +156,7 @@ export interface PyqQuestion {
 }
 
 export interface PyqHistoryResponse {
+  coverage?: PyqCoverage[];
   questions: PyqQuestion[];
   frequency: Record<string, number>;
   known_marks: Record<string, number>;
@@ -117,6 +167,8 @@ export interface PyqHistoryResponse {
   unmatched: number;
   warning: string;
 }
+
+// --- Mastery & Diagnostics ---
 
 export interface MasteryParameters {
   initial?: number;
@@ -152,9 +204,38 @@ export interface MasteryObservation {
 }
 
 export interface MasteryProfile {
+  bkt_calibrated?: boolean;
   topics: Record<string, MasteryEstimate>;
   history: MasteryObservation[];
 }
+
+export interface NewDiagnosticQuestion {
+  topic: string;
+  text: string;
+  choices: string[];
+  correct_index: number;
+  rubric?: string | null;
+}
+
+export interface StoredDiagnosticQuestion {
+  id: number;
+  topic: string;
+  text: string;
+  choices: string[];
+}
+
+export interface DiagnosticSubmission {
+  student: string;
+  choice: number;
+}
+
+export interface DiagnosticGrade {
+  correct: boolean;
+  rubric: string | null;
+  mastery: MasteryEstimate;
+}
+
+// --- Optimizer, Saved Plans, Recovery & Comparison ---
 
 export type OptimizerAlgorithm = 'equal' | 'priority' | 'marginal' | 'dp';
 
@@ -218,7 +299,161 @@ export interface PlanChangeResponse {
   allocation: ScheduleAllocation;
 }
 
-/** Editable UI topic for the stateless baseline /api/plan workspace. */
+export interface SavedPlan {
+  plan_id: number;
+  student: string;
+  algorithm: string;
+  status: string;
+  latest: PlanChangeResponse;
+}
+
+export interface ComparisonMeasurement {
+  allocation: ScheduleAllocation;
+  runtime_ms: number;
+  constraint_violations: number;
+  utilization_pct: number;
+}
+
+export interface ComparisonResult extends ComparisonMeasurement {
+  recovery?: ComparisonMeasurement | null;
+}
+
+// --- AI Assistance, Search, Tutor, Workflow & Solver ---
+
+export type SearchMode = 'bm25' | 'dense' | 'hybrid';
+
+export interface AiAvailability {
+  provider: string;
+  private_generation: boolean;
+  dense: boolean;
+  reranker: boolean;
+  local_available: boolean | null;
+}
+
+export type AiSolveMethod = 'equal' | 'priority' | 'marginal' | 'exact' | 'cp';
+
+export interface AiSolveRequest {
+  available_minutes: number;
+  topics: OptimizerTopicInput[];
+  method: AiSolveMethod;
+  revision?: number;
+  continuous?: number;
+  pause?: number;
+  previous?: Record<string, number>;
+  penalty?: number;
+  seconds?: number;
+}
+
+export interface AiSolveResult {
+  status: string;
+  study?: ScheduleSlot[];
+  revision_starts?: number[];
+  utility?: number;
+  disruption?: number;
+  objective?: number;
+  gap?: number | null;
+  seconds_limit?: number | null;
+}
+
+export interface AiSearchQuery {
+  text: string;
+  mode?: SearchMode;
+  k?: number;
+  kind?: DocumentKind | null;
+  year?: number | null;
+  source?: string | null;
+  rerank?: boolean;
+}
+
+export interface AiTurn {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+export interface AiAskRequest extends AiSearchQuery {
+  history?: AiTurn[];
+  context_chars?: number;
+}
+
+export interface AiAnswerItem {
+  content: string;
+  answer?: string | null;
+  sources: number[];
+}
+
+export type AiAnswerStatus =
+  | 'extractive'
+  | 'generated'
+  | 'test'
+  | 'insufficient'
+  | 'unavailable'
+  | 'invalid_response'
+  | 'rate_limited';
+
+export interface AiAnswer {
+  status: AiAnswerStatus;
+  sources: SearchHit[];
+  items?: AiAnswerItem[];
+  tokens?: number | null;
+}
+
+export type AiTutorTask =
+  | 'beginner'
+  | 'detailed'
+  | 'derivation'
+  | 'numerical'
+  | 'formulas'
+  | 'summary'
+  | 'flashcards'
+  | 'practice'
+  | 'diagnostic'
+  | 'mistake'
+  | 'doubt'
+  | 'concepts';
+
+export interface AiLessonRequest extends AiAskRequest {
+  student: string;
+  topic: string;
+  task?: AiTutorTask;
+  concepts?: string[];
+  step?: number;
+  wait?: boolean;
+}
+
+export interface AiTeaching {
+  topic: string;
+  difficulty: string;
+  mastery: number | null;
+  response: AiAnswer;
+  next_step: number | null;
+}
+
+export type AiWorkflowIntent = 'review' | 'tutor' | 'quiz' | 'assess' | 'plan' | 'recover';
+
+export interface AiWorkflowAction {
+  lesson: AiLessonRequest;
+  intent?: AiWorkflowIntent | null;
+  assessment?: AssessmentInput | null;
+  plan?: OptimizeRequest | null;
+  report?: RecoveryReport | null;
+  plan_id?: number | null;
+  max_steps?: number;
+}
+
+export interface AiWorkflowOutcome {
+  intent: AiWorkflowIntent;
+  status?: 'done' | 'limit' | 'unavailable';
+  engine?: string;
+  log?: string[];
+  path?: string[];
+  review?: string[];
+  estimate?: MasteryEstimate | null;
+  teaching?: AiTeaching | null;
+  change?: PlanChangeResponse | null;
+}
+
+// --- UI editable types ---
+
 export interface EditableTopic {
   id: string;
   name: string;
@@ -228,7 +463,6 @@ export interface EditableTopic {
   requires: string[];
 }
 
-/** Editable UI topic for the persistent /api/courses/{c}/optimize workspace. */
 export interface EditableOptimizerTopic {
   id: string;
   name: string;
@@ -251,21 +485,6 @@ export interface PlanSnapshot {
   plan: PlanResponse;
 }
 
-export interface AlgorithmComparisonRow {
-  algorithm: OptimizerAlgorithm;
-  planId: number;
-  utility: number;
-  unused: number;
-  scheduledMinutes: number;
-  utilizationPct: number;
-  deferredCount: number;
-  deferred: Record<string, string>;
-  disruption: number;
-  sessionCount: number;
-  clientRoundTripMs: number;
-  change: PlanChangeResponse;
-}
-
 export type ActiveTab =
   | 'dashboard'
   | 'documents'
@@ -274,6 +493,7 @@ export type ActiveTab =
   | 'mastery'
   | 'planner'
   | 'compare'
+  | 'tutor'
   | 'guide';
 
 export type ApiHealthStatus = 'checking' | 'online' | 'offline';
