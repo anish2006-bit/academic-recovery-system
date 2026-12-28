@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 450" font-family="Arial" fill="#16324a"><rect width="840" height="450" fill="white"/>
+<text x="32" y="38" font-size="24" font-weight="bold">Gap to exhaustive search</text>
+<text x="32" y="68">Synthetic means · percent of positive optimum</text>
+<text x="410" y="68" fill="#4361aa" font-weight="bold">equal</text>
+<text x="540" y="68" fill="#ba5221" font-weight="bold">priority</text>
+<text x="670" y="68" fill="#04786b" font-weight="bold">marginal</text>
+<path d="M72 380H820" stroke="#ccd6df"/><text x="65" y="385" text-anchor="end">0.00</text>
+<path d="M72 315H820" stroke="#ccd6df"/><text x="65" y="320" text-anchor="end">3.46</text>
+<path d="M72 250H820" stroke="#ccd6df"/><text x="65" y="255" text-anchor="end">6.92</text>
+<path d="M72 185H820" stroke="#ccd6df"/><text x="65" y="190" text-anchor="end">10.38</text>
+<path d="M72 120H820" stroke="#ccd6df"/><text x="65" y="125" text-anchor="end">13.84</text>
+<text x="446.0" y="413" text-anchor="middle">All</text>
+<rect x="135.2" y="120.0" width="192.4" height="260.0" fill="#4361aa"/><text x="231.4" y="112.0" font-size="13" text-anchor="middle">13.84</text>
+<rect x="349.8" y="168.35671894114725" width="192.4" height="211.64328105885275" fill="#ba5221"/><text x="446.0" y="160.35671894114725" font-size="13" text-anchor="middle">11.27</text>
+<rect x="564.4" y="268.33551359715034" width="192.4" height="111.66448640284963" fill="#04786b"/><text x="660.6" y="260.33551359715034" font-size="13" text-anchor="middle">5.94</text>
+</svg>

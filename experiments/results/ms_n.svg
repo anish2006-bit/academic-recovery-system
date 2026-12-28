@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 450" font-family="Arial" fill="#16324a"><rect width="840" height="450" fill="white"/>
+<text x="32" y="38" font-size="24" font-weight="bold">Runtime by topic count</text>
+<text x="32" y="68">Synthetic means · milliseconds</text>
+<text x="410" y="68" fill="#4361aa" font-weight="bold">equal</text>
+<text x="540" y="68" fill="#ba5221" font-weight="bold">priority</text>
+<text x="670" y="68" fill="#04786b" font-weight="bold">marginal</text>
+<path d="M72 380H820" stroke="#ccd6df"/><text x="65" y="385" text-anchor="end">0.00</text>
+<path d="M72 315H820" stroke="#ccd6df"/><text x="65" y="320" text-anchor="end">0.26</text>
+<path d="M72 250H820" stroke="#ccd6df"/><text x="65" y="255" text-anchor="end">0.52</text>
+<path d="M72 185H820" stroke="#ccd6df"/><text x="65" y="190" text-anchor="end">0.78</text>
+<path d="M72 120H820" stroke="#ccd6df"/><text x="65" y="125" text-anchor="end">1.04</text>
+<text x="168.5" y="413" text-anchor="middle">5</text>
+<rect x="90.8" y="335.04652420406586" width="48.1" height="44.953475795934146" fill="#4361aa"/><text x="114.85" y="327.04652420406586" font-size="13" text-anchor="middle">0.18</text>
+<rect x="144.45" y="341.80448984729424" width="48.1" height="38.195510152705765" fill="#ba5221"/><text x="168.5" y="333.80448984729424" font-size="13" text-anchor="middle">0.15</text>
+<rect x="198.1" y="339.50541072959885" width="48.1" height="40.49458927040114" fill="#04786b"/><text x="222.15" y="331.50541072959885" font-size="13" text-anchor="middle">0.16</text>
+<text x="353.5" y="413" text-anchor="middle">10</text>
+<rect x="275.8" y="236.30191986122182" width="48.1" height="143.69808013877818" fill="#4361aa"/><text x="299.85" y="228.30191986122182" font-size="13" text-anchor="middle">0.57</text>
+<rect x="329.45" y="213.97806787833898" width="48.1" height="166.02193212166102" fill="#ba5221"/><text x="353.5" y="205.97806787833898" font-size="13" text-anchor="middle">0.66</text>
+<rect x="383.09999999999997" y="245.22125791187116" width="48.1" height="134.77874208812884" fill="#04786b"/><text x="407.15" y="237.22125791187116" font-size="13" text-anchor="middle">0.54</text>
+<text x="538.5" y="413" text-anchor="middle">20</text>
+<rect x="460.8" y="213.41503469631277" width="48.1" height="166.58496530368723" fill="#4361aa"/><text x="484.85" y="205.41503469631277" font-size="13" text-anchor="middle">0.67</text>
+<rect x="514.45" y="217.7718927948583" width="48.1" height="162.2281072051417" fill="#ba5221"/><text x="538.5" y="209.7718927948583" font-size="13" text-anchor="middle">0.65</text>
+<rect x="568.1" y="216.12848629062609" width="48.1" height="163.87151370937391" fill="#04786b"/><text x="592.15" y="208.12848629062609" font-size="13" text-anchor="middle">0.65</text>
+<text x="723.5" y="413" text-anchor="middle">50</text>
+<rect x="645.8000000000001" y="120.0" width="48.1" height="260.0" fill="#4361aa"/><text x="669.85" y="112.0" font-size="13" text-anchor="middle">1.04</text>
+<rect x="699.45" y="147.42182362011124" width="48.1" height="232.57817637988876" fill="#ba5221"/><text x="723.5" y="139.42182362011124" font-size="13" text-anchor="middle">0.93</text>
+<rect x="753.1" y="134.6003731384849" width="48.1" height="245.3996268615151" fill="#04786b"/><text x="777.15" y="126.60037313848491" font-size="13" text-anchor="middle">0.98</text>
+</svg>

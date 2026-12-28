@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 450" font-family="Arial" fill="#16324a"><rect width="840" height="450" fill="white"/>
+<text x="32" y="38" font-size="24" font-weight="bold">Learning rate sensitivity</text>
+<text x="32" y="68">Synthetic means · base rate per minute</text>
+<text x="410" y="68" fill="#4361aa" font-weight="bold">equal</text>
+<text x="540" y="68" fill="#ba5221" font-weight="bold">priority</text>
+<text x="670" y="68" fill="#04786b" font-weight="bold">marginal</text>
+<path d="M72 380H820" stroke="#ccd6df"/><text x="65" y="385" text-anchor="end">0.00</text>
+<path d="M72 315H820" stroke="#ccd6df"/><text x="65" y="320" text-anchor="end">4.23</text>
+<path d="M72 250H820" stroke="#ccd6df"/><text x="65" y="255" text-anchor="end">8.46</text>
+<path d="M72 185H820" stroke="#ccd6df"/><text x="65" y="190" text-anchor="end">12.69</text>
+<path d="M72 120H820" stroke="#ccd6df"/><text x="65" y="125" text-anchor="end">16.91</text>
+<text x="199.33333333333331" y="413" text-anchor="middle">0.006</text>
+<rect x="95.73333333333332" y="336.86073209706456" width="64.13333333333334" height="43.13926790293542" fill="#4361aa"/><text x="127.79999999999998" y="328.86073209706456" font-size="13" text-anchor="middle">2.81</text>
+<rect x="167.26666666666665" y="328.61984099946386" width="64.13333333333334" height="51.380159000536146" fill="#ba5221"/><text x="199.33333333333331" y="320.61984099946386" font-size="13" text-anchor="middle">3.34</text>
+<rect x="238.8" y="327.2795375583226" width="64.13333333333334" height="52.7204624416774" fill="#04786b"/><text x="270.8666666666667" y="319.2795375583226" font-size="13" text-anchor="middle">3.43</text>
+<text x="446.0" y="413" text-anchor="middle">0.02</text>
+<rect x="342.40000000000003" y="249.5181965629401" width="64.13333333333334" height="130.4818034370599" fill="#4361aa"/><text x="374.4666666666667" y="241.5181965629401" font-size="13" text-anchor="middle">8.49</text>
+<rect x="413.93333333333334" y="237.26374752509" width="64.13333333333334" height="142.73625247491" fill="#ba5221"/><text x="446.0" y="229.26374752509" font-size="13" text-anchor="middle">9.29</text>
+<rect x="485.46666666666664" y="231.26726460217137" width="64.13333333333334" height="148.73273539782863" fill="#04786b"/><text x="517.5333333333333" y="223.26726460217137" font-size="13" text-anchor="middle">9.68</text>
+<text x="692.6666666666666" y="413" text-anchor="middle">0.06</text>
+<rect x="589.0666666666666" y="150.13171027214736" width="64.13333333333334" height="229.86828972785264" fill="#4361aa"/><text x="621.1333333333333" y="142.13171027214736" font-size="13" text-anchor="middle">14.95</text>
+<rect x="660.5999999999999" y="146.97589834118122" width="64.13333333333334" height="233.02410165881878" fill="#ba5221"/><text x="692.6666666666666" y="138.97589834118122" font-size="13" text-anchor="middle">15.16</text>
+<rect x="732.1333333333332" y="120.0" width="64.13333333333334" height="260.0" fill="#04786b"/><text x="764.1999999999999" y="112.0" font-size="13" text-anchor="middle">16.91</text>
+</svg>
