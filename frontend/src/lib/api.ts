@@ -1,15 +1,29 @@
 import {
+  AssessmentInput,
+  CourseInput,
+  CourseView,
+  DocumentKind,
+  DocumentView,
   FastApiValidationErrorItem,
+  GraphNode,
+  GraphResponse,
   HealthResponse,
+  MasteryEstimate,
+  MasteryProfile,
+  OptimizeRequest,
   PdfPage,
+  PlanChangeResponse,
   PlanRequest,
   PlanResponse,
+  PyqHistoryResponse,
+  RecoveryReport,
+  SearchHit,
   TopicRequest,
 } from '../types/api';
 
 export class ApiError extends Error {
   status: number | null;
-  kind: 'validation' | 'offline' | 'payload' | 'server';
+  kind: 'validation' | 'offline' | 'payload' | 'conflict' | 'not_found' | 'unavailable' | 'server';
   actionHint: string;
   details: string[];
   rawBody?: unknown;
@@ -17,7 +31,7 @@ export class ApiError extends Error {
   constructor(options: {
     message: string;
     status: number | null;
-    kind: 'validation' | 'offline' | 'payload' | 'server';
+    kind: ApiError['kind'];
     actionHint: string;
     details?: string[];
     rawBody?: unknown;
@@ -32,7 +46,7 @@ export class ApiError extends Error {
   }
 }
 
-function formatLocation(loc: (string | number)[], topics?: TopicRequest[]): string {
+function formatLocation(loc: (string | number)[], topics?: Pick<TopicRequest, 'name'>[]): string {
   const cleaned = loc.filter((part) => part !== 'body');
   if (cleaned.length === 0) return 'Request';
   if (cleaned[0] === 'topics' && typeof cleaned[1] === 'number') {
@@ -50,22 +64,34 @@ function cleanPydanticMessage(msg: string): string {
 
 function getValidationActionHint(messages: string[]): string {
   const joined = messages.join(' ').toLowerCase();
-  if (joined.includes('cyclic')) {
-    return 'Remove one prerequisite edge in the cycle so every topic forms a valid dependency order, then recalculate.';
+  if (joined.includes('cyclic') || joined.includes('cycle')) {
+    return 'Remove one prerequisite edge in the cycle so every topic forms a valid dependency order, then retry.';
   }
-  if (joined.includes('unknown prerequisite')) {
-    return 'Remove or rename the missing prerequisite so every dependency matches an existing topic name.';
+  if (joined.includes('saved prerequisites')) {
+    return 'Include all prerequisites saved in the course knowledge graph for each topic before optimizing.';
   }
-  if (joined.includes('unique topic')) {
-    return 'Give each topic a distinct name before requesting a plan.';
+  if (joined.includes('unknown prerequisite') || joined.includes('missing')) {
+    return 'Ensure every prerequisite matches an existing topic name.';
+  }
+  if (joined.includes('unique topic') || joined.includes('duplicate topic')) {
+    return 'Give each topic a distinct name before submitting.';
+  }
+  if (joined.includes('multiple')) {
+    return 'Use study durations that are multiples of 15 minutes (15, 30, 45, 60, ...).';
+  }
+  if (joined.includes('stride')) {
+    return 'Ensure overlap is smaller than chunk size and leaves a stride of at least 10%.';
   }
   if (joined.includes('pdf') || joined.includes('encrypted') || joined.includes('200 pages')) {
-    return 'Choose an unencrypted, valid PDF file up to 200 pages and 10 MB.';
+    return 'Choose an unencrypted PDF with selectable text, up to 200 pages and 10 MB.';
   }
   return 'Check the highlighted fields, fix the invalid value, and try again.';
 }
 
-async function parseErrorResponse(response: Response, topics?: TopicRequest[]): Promise<ApiError> {
+async function parseErrorResponse(
+  response: Response,
+  topics?: Pick<TopicRequest, 'name'>[],
+): Promise<ApiError> {
   let body: unknown = null;
   let textFallback = '';
 
@@ -77,18 +103,62 @@ async function parseErrorResponse(response: Response, topics?: TopicRequest[]): 
       textFallback = await response.text();
     }
   } catch {
-    // Ignore parse errors; fall back to status text
+    // Fall back to status text below
   }
 
-  // Vite dev proxy returns 502/504 when http://127.0.0.1:8000 is unreachable
-  if (response.status === 502 || response.status === 504 || response.status === 503) {
+  if (response.status === 502 || response.status === 504) {
     return new ApiError({
       message: 'Backend API is unreachable through the local /api proxy.',
       status: response.status,
       kind: 'offline',
-      actionHint: 'Start the backend by running start.cmd from the project root, wait until port 8000 is ready, then retry.',
+      actionHint:
+        'Start the updated backend on port 8001 using `.venv\\Scripts\\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8001`, then retry.',
       details: textFallback ? [textFallback.slice(0, 200)] : [],
       rawBody: body ?? textFallback,
+    });
+  }
+
+  if (response.status === 503) {
+    const detail =
+      body && typeof body === 'object' && 'detail' in body && typeof (body as { detail: unknown }).detail === 'string'
+        ? (body as { detail: string }).detail
+        : 'Service temporarily unavailable.';
+    return new ApiError({
+      message: detail,
+      status: 503,
+      kind: 'unavailable',
+      actionHint:
+        'Hybrid semantic search requires optional requirements-ml.txt and LOCAL_EMBEDDINGS. Disable hybrid mode to use offline BM25 search.',
+      rawBody: body ?? textFallback,
+    });
+  }
+
+  if (response.status === 404) {
+    const detail =
+      body && typeof body === 'object' && 'detail' in body && typeof (body as { detail: unknown }).detail === 'string'
+        ? (body as { detail: string }).detail
+        : 'Requested resource was not found.';
+    return new ApiError({
+      message: detail,
+      status: 404,
+      kind: 'not_found',
+      actionHint: 'Refresh the list to verify the course, topic, or plan ID still exists.',
+      rawBody: body,
+    });
+  }
+
+  if (response.status === 409) {
+    const detail =
+      body && typeof body === 'object' && 'detail' in body && typeof (body as { detail: unknown }).detail === 'string'
+        ? (body as { detail: string }).detail
+        : 'This session state is out of date.';
+    return new ApiError({
+      message: detail,
+      status: 409,
+      kind: 'conflict',
+      actionHint:
+        'Only the first pending session can be reported. Refresh revision history to sync the latest pending session IDs.',
+      rawBody: body,
     });
   }
 
@@ -101,7 +171,7 @@ async function parseErrorResponse(response: Response, topics?: TopicRequest[]): 
       message: detail,
       status: 413,
       kind: 'payload',
-      actionHint: 'Select a smaller PDF (10 MB or less) or split the document into parts locally.',
+      actionHint: 'Select a smaller PDF (10 MB or less) or split the document locally.',
       rawBody: body,
     });
   }
@@ -134,6 +204,21 @@ async function parseErrorResponse(response: Response, topics?: TopicRequest[]): 
         rawBody: body,
       });
     }
+    if (detail && typeof detail === 'object') {
+      const obj = detail as { missing?: string[] };
+      const msg =
+        Array.isArray(obj.missing) && obj.missing.length > 0
+          ? `Missing prerequisite references: ${obj.missing.join(', ')}`
+          : JSON.stringify(detail);
+      return new ApiError({
+        message: msg,
+        status: 422,
+        kind: 'validation',
+        actionHint: getValidationActionHint([msg]),
+        details: [msg],
+        rawBody: body,
+      });
+    }
   }
 
   const genericDetail =
@@ -145,7 +230,7 @@ async function parseErrorResponse(response: Response, topics?: TopicRequest[]): 
     message: `Request failed (HTTP ${response.status}): ${genericDetail.slice(0, 240)}`,
     status: response.status,
     kind: 'server',
-    actionHint: 'Check the backend terminal output for details, then try the request again.',
+    actionHint: 'Check the backend terminal output on port 8001 for details, then try again.',
     rawBody: body ?? textFallback,
   });
 }
@@ -157,73 +242,259 @@ function toOfflineError(err: unknown): ApiError {
     message: 'Could not reach the Academic Recovery API.',
     status: null,
     kind: 'offline',
-    actionHint: 'Run start.cmd from the project root to start the local backend at http://127.0.0.1:8000, then click Retry.',
+    actionHint:
+      'Start the backend at http://127.0.0.1:8001 using `.venv\\Scripts\\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8001`, then click Retry.',
     details: [rawMessage],
   });
 }
 
-export async function checkApiHealth(signal?: AbortSignal): Promise<HealthResponse> {
+async function fetchJson<T>(
+  url: string,
+  init: RequestInit = {},
+  topics?: Pick<TopicRequest, 'name'>[],
+): Promise<T> {
   try {
-    const response = await fetch('/api/health', {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      signal,
+    const response = await fetch(url, {
+      ...init,
+      headers: {
+        Accept: 'application/json',
+        ...(init.headers ?? {}),
+      },
     });
     if (!response.ok) {
-      throw await parseErrorResponse(response);
+      throw await parseErrorResponse(response, topics);
     }
-    return (await response.json()) as HealthResponse;
+    return (await response.json()) as T;
   } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
     throw toOfflineError(err);
   }
 }
 
-export async function requestStudyPlan(payload: PlanRequest, signal?: AbortSignal): Promise<PlanResponse> {
-  try {
-    const response = await fetch('/api/plan', {
+// --- Original stateless endpoints ---
+
+export async function checkApiHealth(signal?: AbortSignal): Promise<HealthResponse> {
+  return fetchJson<HealthResponse>('/api/health', { method: 'GET', signal });
+}
+
+export async function requestStudyPlan(
+  payload: PlanRequest,
+  signal?: AbortSignal,
+): Promise<PlanResponse> {
+  return fetchJson<PlanResponse>(
+    '/api/plan',
+    {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       signal,
-    });
-    if (!response.ok) {
-      throw await parseErrorResponse(response, payload.topics);
-    }
-    return (await response.json()) as PlanResponse;
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw err;
-    }
-    throw toOfflineError(err);
-  }
+    },
+    payload.topics,
+  );
 }
 
-export async function extractPdfPages(fileBytes: ArrayBuffer | Uint8Array, signal?: AbortSignal): Promise<PdfPage[]> {
-  try {
-    const bodyBytes =
-      fileBytes instanceof Uint8Array
-        ? fileBytes.slice().buffer
-        : fileBytes.slice(0);
-    const response = await fetch('/api/pages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/pdf',
-        Accept: 'application/json',
-      },
-      body: bodyBytes,
-      signal,
-    });
-    if (!response.ok) {
-      throw await parseErrorResponse(response);
-    }
-    return (await response.json()) as PdfPage[];
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw err;
-    }
-    throw toOfflineError(err);
+export async function extractPdfPages(
+  fileBytes: ArrayBuffer | Uint8Array,
+  signal?: AbortSignal,
+): Promise<PdfPage[]> {
+  const bodyBytes =
+    fileBytes instanceof Uint8Array ? fileBytes.slice().buffer : fileBytes.slice(0);
+  return fetchJson<PdfPage[]>('/api/pages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/pdf' },
+    body: bodyBytes,
+    signal,
+  });
+}
+
+// --- Courses ---
+
+export async function listCourses(signal?: AbortSignal): Promise<CourseView[]> {
+  return fetchJson<CourseView[]>('/api/courses', { method: 'GET', signal });
+}
+
+export async function createCourse(input: CourseInput, signal?: AbortSignal): Promise<CourseView> {
+  return fetchJson<CourseView>('/api/courses', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+    signal,
+  });
+}
+
+// --- Course Documents & Retrieval ---
+
+export interface UploadDocumentOptions {
+  source: string;
+  kind?: DocumentKind;
+  year?: number | null;
+  size?: number;
+  overlap?: number;
+}
+
+export async function uploadCourseDocument(
+  courseId: number,
+  fileBytes: ArrayBuffer | Uint8Array,
+  options: UploadDocumentOptions,
+  signal?: AbortSignal,
+): Promise<DocumentView> {
+  const params = new URLSearchParams({ source: options.source });
+  if (options.kind) params.set('kind', options.kind);
+  if (options.year !== undefined && options.year !== null) params.set('year', String(options.year));
+  if (options.size !== undefined) params.set('size', String(options.size));
+  if (options.overlap !== undefined) params.set('overlap', String(options.overlap));
+
+  const bodyBytes =
+    fileBytes instanceof Uint8Array ? fileBytes.slice().buffer : fileBytes.slice(0);
+  return fetchJson<DocumentView>(`/api/courses/${courseId}/documents?${params.toString()}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/pdf' },
+    body: bodyBytes,
+    signal,
+  });
+}
+
+export async function listCourseDocuments(
+  courseId: number,
+  signal?: AbortSignal,
+): Promise<DocumentView[]> {
+  return fetchJson<DocumentView[]>(`/api/courses/${courseId}/documents`, {
+    method: 'GET',
+    signal,
+  });
+}
+
+export async function searchCourseDocuments(
+  courseId: number,
+  query: string,
+  options: { k?: number; hybrid?: boolean } = {},
+  signal?: AbortSignal,
+): Promise<SearchHit[]> {
+  const params = new URLSearchParams({ q: query });
+  if (options.k !== undefined) params.set('k', String(options.k));
+  if (options.hybrid !== undefined) params.set('hybrid', String(options.hybrid));
+  return fetchJson<SearchHit[]>(`/api/courses/${courseId}/search?${params.toString()}`, {
+    method: 'GET',
+    signal,
+  });
+}
+
+// --- Knowledge Graph ---
+
+export async function fetchCourseGraph(
+  courseId: number,
+  options: { student?: string; targets?: string[] } = {},
+  signal?: AbortSignal,
+): Promise<GraphResponse> {
+  const params = new URLSearchParams();
+  if (options.student?.trim()) params.set('student', options.student.trim());
+  for (const target of options.targets ?? []) {
+    if (target.trim()) params.append('target', target.trim());
   }
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+  return fetchJson<GraphResponse>(`/api/courses/${courseId}/graph${suffix}`, {
+    method: 'GET',
+    signal,
+  });
+}
+
+export async function upsertCourseGraph(
+  courseId: number,
+  nodes: GraphNode[],
+  signal?: AbortSignal,
+): Promise<GraphResponse> {
+  return fetchJson<GraphResponse>(`/api/courses/${courseId}/graph`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(nodes),
+    signal,
+  });
+}
+
+// --- Previous-Year Question Analytics ---
+
+export async function fetchPyqHistory(
+  courseId: number,
+  options: { decay?: number; threshold?: number } = {},
+  signal?: AbortSignal,
+): Promise<PyqHistoryResponse> {
+  const params = new URLSearchParams();
+  if (options.decay !== undefined) params.set('decay', String(options.decay));
+  if (options.threshold !== undefined) params.set('threshold', String(options.threshold));
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+  return fetchJson<PyqHistoryResponse>(`/api/courses/${courseId}/pyq${suffix}`, {
+    method: 'GET',
+    signal,
+  });
+}
+
+// --- Student Mastery & Diagnostics ---
+
+export async function submitAssessment(
+  courseId: number,
+  input: AssessmentInput,
+  signal?: AbortSignal,
+): Promise<MasteryEstimate> {
+  return fetchJson<MasteryEstimate>(`/api/courses/${courseId}/assessments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+    signal,
+  });
+}
+
+export async function fetchMasteryProfile(
+  courseId: number,
+  student: string,
+  signal?: AbortSignal,
+): Promise<MasteryProfile> {
+  const params = new URLSearchParams({ student });
+  return fetchJson<MasteryProfile>(`/api/courses/${courseId}/mastery?${params.toString()}`, {
+    method: 'GET',
+    signal,
+  });
+}
+
+// --- Optimizer & Adaptive Recovery ---
+
+export async function optimizeCoursePlan(
+  courseId: number,
+  payload: OptimizeRequest,
+  signal?: AbortSignal,
+): Promise<PlanChangeResponse> {
+  return fetchJson<PlanChangeResponse>(
+    `/api/courses/${courseId}/optimize`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    },
+    payload.topics,
+  );
+}
+
+export async function recoverPlanSession(
+  planId: number,
+  report: RecoveryReport,
+  signal?: AbortSignal,
+): Promise<PlanChangeResponse> {
+  return fetchJson<PlanChangeResponse>(`/api/plans/${planId}/recover`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(report),
+    signal,
+  });
+}
+
+export async function fetchPlanRevisions(
+  planId: number,
+  signal?: AbortSignal,
+): Promise<PlanChangeResponse[]> {
+  return fetchJson<PlanChangeResponse[]>(`/api/plans/${planId}/revisions`, {
+    method: 'GET',
+    signal,
+  });
 }
