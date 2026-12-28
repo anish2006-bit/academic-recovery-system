@@ -70,6 +70,11 @@ class Providers(TestCase):
             with self.assertRaises(Failure):
                 provider.generate("", "private")
             post.assert_called_once()
+            import ssl
+
+            context = post.call_args.kwargs["verify"]
+            self.assertTrue(context.check_hostname)
+            self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
 
     @patch("backend.providers.httpx.post")
     @patch("backend.providers.local_available", return_value=False)

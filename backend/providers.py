@@ -1,4 +1,5 @@
 import os, re, time
+import ssl
 from pathlib import Path
 from typing import Protocol, Literal
 import httpx
@@ -117,6 +118,9 @@ class Remote:
                     url,
                     json=payload,
                     headers=headers,
+                    verify=(
+                        ssl.create_default_context() if self.name == "gemini" else True
+                    ),
                     trust_env=False,
                     timeout=20,
                     follow_redirects=False,
