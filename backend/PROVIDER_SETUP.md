@@ -1,6 +1,6 @@
-﻿# Optional generation on Windows
+# Optional generation on Windows
 
-No generator is required for retrieval, cloze exercises or scheduling. Default startup makes no cloud inference calls. The example environment file is a list of placeholders and is not automatically loaded. Set variables in the backend process only.
+No generator is required for retrieval, cloze exercises or scheduling. Default startup makes no cloud inference calls. The example environment file is a list of placeholders and is not automatically loaded. The backend loads backend/.env on startup, independent of the working directory. Use one KEY=value per line. Blank entries are ignored and existing process variables take precedence. Restart after editing. Keep ALLOW_CLOUD=0 to disable cloud calls.
 
 ## Ollama
 

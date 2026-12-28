@@ -77,3 +77,25 @@ class Providers(TestCase):
         with self.assertRaises(Failure):
             self.local.generate("", "course material")
         post.assert_not_called()
+
+    def test_local_settings(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from .providers import load_provider_settings
+        import os
+
+        with TemporaryDirectory() as folder, patch.dict(
+            os.environ, {"GEMINI_MODEL": "existing"}, clear=True
+        ):
+            path = Path(folder) / ".env"
+            load_provider_settings(path)
+            path.write_text(
+                "AI_PROVIDER=gemini\nGEMINI_MODEL=ignored\nGEMINI_API_KEY=\nALLOW_CLOUD=0\nUNRELATED=ignored\n",
+                encoding="utf-8",
+            )
+            load_provider_settings(path)
+            self.assertEqual(os.environ["AI_PROVIDER"], "gemini")
+            self.assertEqual(os.environ["GEMINI_MODEL"], "existing")
+            self.assertNotIn("GEMINI_API_KEY", os.environ)
+            self.assertNotIn("UNRELATED", os.environ)
+            self.assertIsNone(select_provider())

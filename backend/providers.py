@@ -1,7 +1,35 @@
 import os, re, time
+from pathlib import Path
 from typing import Protocol, Literal
 import httpx
 from pydantic import BaseModel, Field, ConfigDict
+
+
+def load_provider_settings(path: Path) -> None:
+    """Read simple KEY=value settings without overriding process configuration."""
+    allowed = {
+        "AI_PROVIDER",
+        "OLLAMA_MODEL",
+        "ALLOW_CLOUD",
+        "GEMINI_MODEL",
+        "GEMINI_API_KEY",
+        "MINILM_DIR",
+        "LOCAL_EMBEDDINGS",
+        "LOCAL_RERANKER",
+    }
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        key, separator, value = line.partition("=")
+        key = key.strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] in ("'", '"') and value[-1] == value[0]:
+            value = value[1:-1]
+        if separator and key in allowed and value:
+            os.environ.setdefault(key, value)
+
+
+load_provider_settings(Path(__file__).with_name(".env"))
 
 
 class Item(BaseModel):
