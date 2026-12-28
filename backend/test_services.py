@@ -20,3 +20,16 @@ class Storage(TestCase):
     def test_persistence(self):
         with self.factory() as other:
             self.assertEqual(other.get(db.Course, 1).name, "Math")
+
+    def test_documents(self):
+        from .documents import ingest
+
+        def add(pages):
+            return ingest(self.s, 1, "exam paper", b"x", pages, 2, 1)
+
+        with self.assertRaises(ValueError):
+            add([" "])
+        doc = add(["", "one two three"])
+        self.assertEqual(doc.kind, "exam")
+        self.assertEqual(doc.chunks[-1], dict(page=2, start=1, text="two three"))
+        self.assertEqual(add(doc.pages).id, doc.id)
