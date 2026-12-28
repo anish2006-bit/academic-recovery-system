@@ -85,7 +85,7 @@ export function ErrorAlert({ error, title, onRetry, onDismiss }: ErrorAlertProps
           {isOffline && (
             <div className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-lg border border-amber-border/80 bg-surface/80 px-3 py-1.5 font-mono text-[11px] text-navy">
               <Terminal className="h-3.5 w-3.5 text-amber-text shrink-0" aria-hidden="true" />
-              <span>.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8001</span>
+              <span>.venv\advanced\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8002</span>
             </div>
           )}
 

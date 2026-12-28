@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   RefreshCw,
   Scale,
+  Sparkles,
   Target,
   Wifi,
   WifiOff,
@@ -32,6 +33,7 @@ const TABS: Array<{ id: ActiveTab; label: string; shortLabel: string; icon: type
   { id: 'mastery', label: 'Mastery', shortLabel: 'Mastery', icon: Target },
   { id: 'planner', label: 'Study Planner', shortLabel: 'Planner', icon: CalendarClock },
   { id: 'compare', label: 'Algorithms', shortLabel: 'Compare', icon: Scale },
+  { id: 'tutor', label: 'AI Tutor', shortLabel: 'Tutor', icon: Sparkles },
   { id: 'guide', label: 'Guide', shortLabel: 'Guide', icon: BookOpen },
 ];
 
@@ -73,7 +75,7 @@ export function Header({
                   Academic Recovery
                 </span>
                 <span className="hidden sm:inline-flex items-center rounded-full border border-teal-border bg-teal-soft px-2 py-0.5 text-[11px] font-medium text-teal-dark">
-                  Local · :8001
+                  Local · :8002
                 </span>
               </div>
               <p className="text-[11px] text-slate-meta truncate">

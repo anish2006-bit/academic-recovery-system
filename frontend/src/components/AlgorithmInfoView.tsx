@@ -35,9 +35,10 @@ export function AlgorithmInfoView() {
           <h2 className="font-semibold text-navy">Retrieval, PYQ Parsing &amp; Mastery Models</h2>
           <ul className="list-disc space-y-1.5 pl-5">
             <li>
-              <strong>Search:</strong> Defaults to offline BM25 over word-chunked PDF pages. Hybrid
-              mode requires <span className="font-mono text-xs">requirements-ml.txt</span> and{' '}
-              <span className="font-mono text-xs">LOCAL_EMBEDDINGS</span>; no model is bundled.
+              <strong>Search:</strong> Defaults to offline BM25 over word-chunked PDF pages. Dense
+              and hybrid modes use local MiniLM ONNX when available under{' '}
+              <span className="font-mono text-xs">.venv/advanced/minilm</span> or{' '}
+              <span className="font-mono text-xs">MINILM_DIR</span>.
             </li>
             <li>
               <strong>PYQ analytics:</strong> Uses numbered lines per page, explicit integer marks,
@@ -75,7 +76,7 @@ export function AlgorithmInfoView() {
           <ul className="space-y-2 text-xs text-navy-muted leading-relaxed">
             <li className="flex items-start gap-2">
               <Lock className="h-3.5 w-3.5 shrink-0 text-teal mt-0.5" />
-              <span>Vite proxies <span className="font-mono">/api</span> exclusively to local <span className="font-mono">http://127.0.0.1:8001</span>.</span>
+              <span>Vite proxies <span className="font-mono">/api</span> exclusively to local <span className="font-mono">http://127.0.0.1:8002</span>.</span>
             </li>
             <li className="flex items-start gap-2">
               <Lock className="h-3.5 w-3.5 shrink-0 text-teal mt-0.5" />

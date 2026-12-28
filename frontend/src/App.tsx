@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AiTutorView } from './components/AiTutorView';
 import { AlgorithmCompareView } from './components/AlgorithmCompareView';
 import { AlgorithmInfoView } from './components/AlgorithmInfoView';
 import { CourseContextBar } from './components/CourseContextBar';
@@ -22,11 +23,16 @@ import {
   ApiError,
   checkApiHealth,
   createCourse,
+  deleteCourse,
+  fetchAiStatus,
   fetchCourseGraph,
   fetchMasteryProfile,
   fetchPlanRevisions,
   listCourseDocuments,
   listCourses,
+  listSavedPlans,
+  listStudents,
+  patchCourse,
   requestStudyPlan,
 } from './lib/api';
 import {
@@ -39,7 +45,9 @@ import {
 import { loadPreferences, savePreferences } from './lib/preferences';
 import {
   ActiveTab,
+  AiAvailability,
   ApiHealthStatus,
+  CoursePatch,
   CourseView,
   DocumentView,
   EditableOptimizerTopic,
@@ -49,6 +57,7 @@ import {
   PdfPage,
   PlanChangeResponse,
   PlanSnapshot,
+  SavedPlan,
 } from './types/api';
 
 function serializeInputState(availableRaw: string, topics: EditableTopic[]): string {
@@ -75,29 +84,26 @@ export default function App() {
   const [plannerMode, setPlannerMode] = useState<'course' | 'baseline'>('course');
   const [healthStatus, setHealthStatus] = useState<ApiHealthStatus>('checking');
   const [globalError, setGlobalError] = useState<ApiError | null>(null);
+  const [aiStatus, setAiStatus] = useState<AiAvailability | null>(null);
 
-  // Course & student context (backed by port 8001 SQLite API)
+  // Course & student context (backed by port 8002 SQLite API)
   const [courses, setCourses] = useState<CourseView[]>([]);
+  const [students, setStudents] = useState<string[]>([]);
   const [activeCourseId, setActiveCourseId] = useState<number | null>(initialPrefs.activeCourseId);
   const [studentId, setStudentId] = useState<string>(initialPrefs.studentId);
-  const [planIdsByCourse, setPlanIdsByCourse] = useState<Record<string, number>>(
-    initialPrefs.planIdsByCourse,
-  );
-  const [examDatesByCourse, setExamDatesByCourse] = useState<Record<string, string>>(
-    initialPrefs.examDatesByCourse,
-  );
   const [isCreatingCourse, setIsCreatingCourse] = useState(false);
 
   // Active course fetched state
   const [documents, setDocuments] = useState<DocumentView[]>([]);
   const [courseGraph, setCourseGraph] = useState<GraphResponse | null>(null);
   const [masteryProfile, setMasteryProfile] = useState<MasteryProfile | null>(null);
+  const [savedPlans, setSavedPlans] = useState<SavedPlan[]>([]);
   const [activeCoursePlan, setActiveCoursePlan] = useState<PlanChangeResponse | null>(null);
   const [planRevisions, setPlanRevisions] = useState<PlanChangeResponse[]>([]);
   const [optimizerTopics, setOptimizerTopics] = useState<EditableOptimizerTopic[]>([]);
   const [optimizerMinutesRaw, setOptimizerMinutesRaw] = useState('180');
 
-  // Preserved stateless /api/plan baseline workspace (Classical Mechanics demo)
+  // Preserved stateless /api/plan baseline workspace
   const [availableMinutesRaw, setAvailableMinutesRaw] = useState<string>(
     String(DEFAULT_AVAILABLE_MINUTES),
   );
@@ -113,7 +119,7 @@ export default function App() {
   const [selectedTopic, setSelectedTopic] = useState<string | null>(null);
   const [isMissedTimeOpen, setIsMissedTimeOpen] = useState(false);
 
-  // Preserved in-memory /api/pages reader state (never persisted to storage)
+  // Preserved in-memory /api/pages reader state
   const [pdfPages, setPdfPages] = useState<PdfPage[]>([]);
   const [pdfFileName, setPdfFileName] = useState<string | null>(null);
   const [pdfFileSizeBytes, setPdfFileSizeBytes] = useState<number | null>(null);
@@ -131,10 +137,10 @@ export default function App() {
     savePreferences({
       activeCourseId: activeCourse?.id ?? activeCourseId,
       studentId,
-      planIdsByCourse,
-      examDatesByCourse,
+      planIdsByCourse: {},
+      examDatesByCourse: {},
     });
-  }, [activeCourse, activeCourseId, studentId, planIdsByCourse, examDatesByCourse]);
+  }, [activeCourse, activeCourseId, studentId]);
 
   const currentSignature = useMemo(
     () => serializeInputState(availableMinutesRaw, topics),
@@ -145,43 +151,55 @@ export default function App() {
     lastSubmittedSignature !== null &&
     currentSignature !== lastSubmittedSignature;
 
-  const loadCourseData = useCallback(
-    async (courseId: number, student: string) => {
-      try {
-        const [docs, graph, mastery] = await Promise.all([
-          listCourseDocuments(courseId),
-          fetchCourseGraph(courseId, { student: student.trim() || undefined }),
-          student.trim()
-            ? fetchMasteryProfile(courseId, student.trim())
-            : Promise.resolve<MasteryProfile | null>(null),
-        ]);
-        setDocuments(docs);
-        setCourseGraph(graph);
-        setMasteryProfile(mastery);
+  const refreshAiStatus = useCallback(async () => {
+    try {
+      const status = await fetchAiStatus(true);
+      setAiStatus(status);
+    } catch {
+      setAiStatus(null);
+    }
+  }, []);
 
-        const savedPlanId = planIdsByCourse[String(courseId)];
-        if (savedPlanId) {
-          try {
-            const revs = await fetchPlanRevisions(savedPlanId);
-            setPlanRevisions(revs);
-            setActiveCoursePlan(revs.length > 0 ? revs[revs.length - 1] : null);
-          } catch {
-            setPlanRevisions([]);
-            setActiveCoursePlan(null);
-          }
-        } else {
-          setPlanRevisions([]);
-          setActiveCoursePlan(null);
+  const loadCourseData = useCallback(async (courseId: number, student: string) => {
+    const cleanStudent = student.trim();
+    try {
+      const [docs, graph, mastery, plans, studentList] = await Promise.all([
+        listCourseDocuments(courseId),
+        fetchCourseGraph(courseId, { student: cleanStudent || undefined }),
+        cleanStudent
+          ? fetchMasteryProfile(courseId, cleanStudent)
+          : Promise.resolve<MasteryProfile | null>(null),
+        cleanStudent
+          ? listSavedPlans(courseId, cleanStudent)
+          : Promise.resolve<SavedPlan[]>([]),
+        listStudents(),
+      ]);
+      setDocuments(docs);
+      setCourseGraph(graph);
+      setMasteryProfile(mastery);
+      setSavedPlans(plans);
+      setStudents(studentList);
+
+      if (plans.length > 0) {
+        const newest = plans[0];
+        setActiveCoursePlan(newest.latest);
+        try {
+          const revs = await fetchPlanRevisions(newest.plan_id);
+          setPlanRevisions(revs);
+        } catch {
+          setPlanRevisions([newest.latest]);
         }
-      } catch (err) {
-        if (err instanceof ApiError) {
-          setGlobalError(err);
-          if (err.kind === 'offline') setHealthStatus('offline');
-        }
+      } else {
+        setActiveCoursePlan(null);
+        setPlanRevisions([]);
       }
-    },
-    [planIdsByCourse],
-  );
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setGlobalError(err);
+        if (err.kind === 'offline') setHealthStatus('offline');
+      }
+    }
+  }, []);
 
   const runHealthAndBoot = useCallback(async (): Promise<boolean> => {
     setHealthStatus('checking');
@@ -189,19 +207,21 @@ export default function App() {
     try {
       await checkApiHealth();
       setHealthStatus('online');
-      const courseList = await listCourses();
+      const [courseList, studentList] = await Promise.all([listCourses(), listStudents()]);
       setCourses(courseList);
+      setStudents(studentList);
       setActiveCourseId((prev) => {
         if (prev && courseList.some((c) => c.id === prev)) return prev;
         return courseList[0]?.id ?? null;
       });
+      void refreshAiStatus();
       return true;
     } catch (err) {
       setHealthStatus('offline');
       if (err instanceof ApiError) setGlobalError(err);
       return false;
     }
-  }, []);
+  }, [refreshAiStatus]);
 
   useEffect(() => {
     if (initialBootRef.current) return;
@@ -224,6 +244,7 @@ export default function App() {
       setDocuments([]);
       setCourseGraph(null);
       setMasteryProfile(null);
+      setSavedPlans([]);
       setActiveCoursePlan(null);
       setPlanRevisions([]);
       setOptimizerTopics([]);
@@ -234,6 +255,52 @@ export default function App() {
     }
   };
 
+  const handleUpdateCourse = async (id: number, patch: CoursePatch) => {
+    setGlobalError(null);
+    try {
+      const updated = await patchCourse(id, patch);
+      setCourses((prev) => prev.map((c) => (c.id === id ? updated : c)));
+    } catch (err) {
+      if (err instanceof ApiError) setGlobalError(err);
+    }
+  };
+
+  const handleDeleteCourse = async (id: number) => {
+    setGlobalError(null);
+    try {
+      await deleteCourse(id);
+      setCourses((prev) => {
+        const next = prev.filter((c) => c.id !== id);
+        if (activeCourseId === id) {
+          setActiveCourseId(next[0]?.id ?? null);
+          setDocuments([]);
+          setCourseGraph(null);
+          setMasteryProfile(null);
+          setSavedPlans([]);
+          setActiveCoursePlan(null);
+          setPlanRevisions([]);
+          setOptimizerTopics([]);
+        }
+        return next;
+      });
+    } catch (err) {
+      if (err instanceof ApiError) setGlobalError(err);
+    }
+  };
+
+  const handleOpenSavedPlan = async (saved: SavedPlan) => {
+    setActiveCoursePlan(saved.latest);
+    try {
+      const revs = await fetchPlanRevisions(saved.plan_id);
+      setPlanRevisions(revs);
+    } catch {
+      setPlanRevisions([saved.latest]);
+    }
+    setPlannerMode('course');
+    setActiveTab('planner');
+    window.scrollTo?.({ top: 0 });
+  };
+
   const handleRefreshDocuments = async () => {
     if (!activeCourse) return;
     const docs = await listCourseDocuments(activeCourse.id);
@@ -242,21 +309,32 @@ export default function App() {
 
   const handleRefreshMasteryAndGraph = async () => {
     if (!activeCourse) return;
-    const [mastery, graph] = await Promise.all([
+    const [mastery, graph, studentList] = await Promise.all([
       studentId.trim()
         ? fetchMasteryProfile(activeCourse.id, studentId.trim())
         : Promise.resolve<MasteryProfile | null>(null),
       fetchCourseGraph(activeCourse.id, { student: studentId.trim() || undefined }),
+      listStudents(),
     ]);
     setMasteryProfile(mastery);
     setCourseGraph(graph);
+    setStudents(studentList);
   };
 
-  const handlePlanStateChange = (plan: PlanChangeResponse, revs: PlanChangeResponse[]) => {
+  const handlePlanStateChange = async (plan: PlanChangeResponse, revs: PlanChangeResponse[]) => {
     setActiveCoursePlan(plan);
     setPlanRevisions(revs);
-    if (activeCourse) {
-      setPlanIdsByCourse((prev) => ({ ...prev, [String(activeCourse.id)]: plan.plan_id }));
+    if (activeCourse && studentId.trim()) {
+      try {
+        const [plans, studentList] = await Promise.all([
+          listSavedPlans(activeCourse.id, studentId.trim()),
+          listStudents(),
+        ]);
+        setSavedPlans(plans);
+        setStudents(studentList);
+      } catch {
+        // Keep current displayed revision state
+      }
     }
   };
 
@@ -421,8 +499,8 @@ export default function App() {
     });
   };
 
-  const showContextBar = activeTab !== 'guide' && !(activeTab === 'planner' && plannerMode === 'baseline');
-  const activeExamDate = activeCourse ? examDatesByCourse[String(activeCourse.id)] ?? '' : '';
+  const showContextBar =
+    activeTab !== 'guide' && !(activeTab === 'planner' && plannerMode === 'baseline');
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -460,6 +538,7 @@ export default function App() {
             courses={courses}
             activeCourseId={activeCourse?.id ?? null}
             studentId={studentId}
+            students={students}
             onSelectCourse={(id) => {
               setActiveCourseId(id);
               setOptimizerTopics([]);
@@ -478,20 +557,25 @@ export default function App() {
             graph={courseGraph}
             mastery={masteryProfile}
             activePlan={activeCoursePlan}
+            savedPlans={savedPlans}
             availableMinutes={Number(optimizerMinutesRaw) || 0}
-            examDate={activeExamDate}
-            onExamDateChange={(val) => {
-              if (!activeCourse) return;
-              setExamDatesByCourse((prev) => ({ ...prev, [String(activeCourse.id)]: val }));
-            }}
             onSelectCourse={(id) => {
               setActiveCourseId(id);
               setOptimizerTopics([]);
             }}
             onCreateCourse={handleCreateCourse}
+            onUpdateCourse={handleUpdateCourse}
+            onDeleteCourse={handleDeleteCourse}
+            onOpenSavedPlan={handleOpenSavedPlan}
+            onApplyDailyBudget={(minutes) => {
+              setOptimizerMinutesRaw(String(minutes));
+              setPlannerMode('course');
+              setActiveTab('planner');
+            }}
             onNavigate={(tab) => {
               if (tab === 'planner') setPlannerMode('course');
               setActiveTab(tab);
+              window.scrollTo?.({ top: 0 });
             }}
           />
         )}
@@ -500,6 +584,7 @@ export default function App() {
           <DocumentLibraryView
             course={activeCourse}
             documents={documents}
+            aiStatus={aiStatus}
             onDocumentsChanged={handleRefreshDocuments}
             pages={pdfPages}
             fileName={pdfFileName}
@@ -527,6 +612,7 @@ export default function App() {
             graph={courseGraph}
             mastery={masteryProfile}
             onGraphUpdated={(next) => setCourseGraph(next)}
+            onRefreshGraphAndMastery={handleRefreshMasteryAndGraph}
           />
         )}
 
@@ -553,7 +639,7 @@ export default function App() {
               onAvailableMinutesChange={setOptimizerMinutesRaw}
               activePlan={activeCoursePlan}
               revisions={planRevisions}
-              onPlanStateChange={handlePlanStateChange}
+              onPlanStateChange={(p, r) => void handlePlanStateChange(p, r)}
               optimizerTopics={optimizerTopics}
               onOptimizerTopicsChange={setOptimizerTopics}
               onOpenBaseline={handleOpenBaseline}
@@ -667,6 +753,20 @@ export default function App() {
             studentId={studentId}
             availableMinutesRaw={optimizerMinutesRaw}
             optimizerTopics={optimizerTopics}
+            onPlanSaved={async (change) => {
+              const revs = await fetchPlanRevisions(change.plan_id);
+              await handlePlanStateChange(change, revs);
+            }}
+          />
+        )}
+
+        {activeTab === 'tutor' && (
+          <AiTutorView
+            course={activeCourse}
+            studentId={studentId}
+            graph={courseGraph}
+            aiStatus={aiStatus}
+            onRefreshAiStatus={refreshAiStatus}
           />
         )}
 
@@ -678,7 +778,7 @@ export default function App() {
           <span>
             Academic Recovery · Local adaptive learning workspace · No external AI or cloud uploads
           </span>
-          <span className="font-mono text-[11px]">API proxy: /api → http://127.0.0.1:8001</span>
+          <span className="font-mono text-[11px]">API proxy: /api → http://127.0.0.1:8002</span>
         </div>
       </footer>
 

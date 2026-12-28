@@ -1,0 +1,562 @@
+import { Eye, EyeOff, Loader2, MessageSquare, RefreshCw, Send, Sparkles, Workflow } from 'lucide-react';
+import { useState } from 'react';
+import {
+  ApiError,
+  askCourseDocuments,
+  runCourseWorkflow,
+  tutorCourseTopic,
+} from '../lib/api';
+import {
+  AiAnswer,
+  AiAvailability,
+  AiTeaching,
+  AiTutorTask,
+  AiTurn,
+  AiWorkflowIntent,
+  AiWorkflowOutcome,
+  CourseView,
+  GraphResponse,
+  SearchMode,
+} from '../types/api';
+import { ErrorAlert } from './ErrorAlert';
+
+interface AiTutorViewProps {
+  course: CourseView | null;
+  studentId: string;
+  graph: GraphResponse | null;
+  aiStatus: AiAvailability | null;
+  onRefreshAiStatus: () => Promise<void>;
+}
+
+const TUTOR_TASKS: AiTutorTask[] = [
+  'beginner',
+  'detailed',
+  'derivation',
+  'numerical',
+  'formulas',
+  'summary',
+  'flashcards',
+  'practice',
+  'diagnostic',
+  'mistake',
+  'doubt',
+  'concepts',
+];
+
+function AnswerCard({ answer, title }: { answer: AiAnswer; title?: string }) {
+  const [revealed, setRevealed] = useState<Record<number, boolean>>({});
+
+  return (
+    <div className="rounded-xl border border-border-subtle bg-canvas/70 p-4 space-y-3 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-semibold text-navy">{title ?? 'Grounded Response'}</span>
+        <div className="flex items-center gap-2 font-mono text-[10px]">
+          <span className="rounded-full border border-teal-border bg-teal-soft px-2 py-0.5 font-semibold text-teal-dark">
+            status: {answer.status}
+          </span>
+          {answer.tokens !== null && answer.tokens !== undefined && (
+            <span className="text-slate-meta">{answer.tokens} tokens</span>
+          )}
+        </div>
+      </div>
+
+      {answer.status === 'test' && (
+        <p className="rounded border border-amber-border bg-amber-soft px-2.5 py-1 text-[11px] text-amber-text">
+          Test fixture output (AI_PROVIDER=test).
+        </p>
+      )}
+
+      {(answer.items ?? []).length === 0 ? (
+        <p className="text-slate-meta">
+          {answer.status === 'insufficient'
+            ? 'Insufficient course excerpts matched this query.'
+            : answer.status === 'unavailable'
+              ? 'Generation provider is disabled or unavailable. Returned excerpts are shown below.'
+              : 'No structured items returned.'}
+        </p>
+      ) : (
+        <div className="space-y-2.5">
+          {(answer.items ?? []).map((item, idx) => {
+            const isOpen = Boolean(revealed[idx]);
+            return (
+              <div
+                key={idx}
+                className="rounded-lg border border-border-subtle bg-surface p-3 space-y-2"
+              >
+                <p className="text-xs leading-relaxed text-navy whitespace-pre-wrap">
+                  {item.content}
+                </p>
+                {item.answer && (
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setRevealed((prev) => ({ ...prev, [idx]: !prev[idx] }))}
+                      className="inline-flex items-center gap-1 rounded border border-teal-border bg-teal-soft px-2 py-0.5 text-[11px] font-medium text-teal-dark"
+                    >
+                      {isOpen ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                      {isOpen ? 'Hide answer' : 'Reveal answer'}
+                    </button>
+                    {isOpen && (
+                      <p className="mt-1.5 rounded bg-canvas p-2 text-xs text-navy whitespace-pre-wrap border border-border-subtle">
+                        {item.answer}
+                      </p>
+                    )}
+                  </div>
+                )}
+                <p className="font-mono text-[10px] text-slate-meta">
+                  Citations:{' '}
+                  {item.sources
+                    .map((s) => {
+                      const src = answer.sources[s - 1];
+                      return src
+                        ? `[${s}] ${src.source} (doc #${src.document_id}, p.${src.page})`
+                        : `[${s}]`;
+                    })
+                    .join(' · ')}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {answer.sources.length > 0 && (
+        <div className="border-t border-border-subtle pt-2.5 space-y-1.5">
+          <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-meta">
+            Source Excerpts ({answer.sources.length})
+          </span>
+          {answer.sources.map((src, idx) => (
+            <blockquote
+              key={`${src.document_id}-${src.page}-${src.start}-${idx}`}
+              className="rounded-lg border-l-2 border-teal bg-surface px-3 py-2 text-[11px] text-navy-muted"
+            >
+              <span className="block font-mono text-[10px] font-semibold text-navy mb-0.5">
+                [{idx + 1}] {src.source} · doc #{src.document_id}, p.{src.page} (score{' '}
+                {src.score.toFixed(3)})
+              </span>
+              <span className="whitespace-pre-wrap">{src.text}</span>
+            </blockquote>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AiTutorView({
+  course,
+  studentId,
+  graph,
+  aiStatus,
+  onRefreshAiStatus,
+}: AiTutorViewProps) {
+  const [subTab, setSubTab] = useState<'ask' | 'tutor' | 'workflow'>('ask');
+  const [searchMode, setSearchMode] = useState<SearchMode>(
+    aiStatus?.dense ? 'hybrid' : 'bm25',
+  );
+  const [prompt, setPrompt] = useState('');
+  const [history, setHistory] = useState<AiTurn[]>([]);
+  const [error, setError] = useState<ApiError | string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+
+  // Ask state
+  const [answer, setAnswer] = useState<AiAnswer | null>(null);
+
+  // Tutor state
+  const topicNames = graph?.nodes.map((n) => n.name) ?? [];
+  const [selectedTopic, setSelectedTopic] = useState('');
+  const [task, setTask] = useState<AiTutorTask>('beginner');
+  const [conceptsRaw, setConceptsRaw] = useState('');
+  const [waitFlag, setWaitFlag] = useState(true);
+  const [step, setStep] = useState(0);
+  const [teaching, setTeaching] = useState<AiTeaching | null>(null);
+
+  // Workflow state
+  const [workflowIntent, setWorkflowIntent] = useState<'auto' | Exclude<AiWorkflowIntent, 'assess' | 'plan' | 'recover'>>('auto');
+  const [outcome, setOutcome] = useState<AiWorkflowOutcome | null>(null);
+
+  const effectiveTopic =
+    selectedTopic && topicNames.includes(selectedTopic)
+      ? selectedTopic
+      : topicNames[0] ?? 'General';
+
+  const conceptsList = conceptsRaw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const handleAsk = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!course || !prompt.trim()) return;
+    setIsLoading(true);
+    setError(null);
+    try {
+      const result = await askCourseDocuments(course.id, {
+        text: prompt.trim(),
+        mode: searchMode,
+        k: 4,
+        history: history.slice(-6),
+      });
+      setAnswer(result);
+      setHistory((prev) => [
+        ...prev.slice(-4),
+        { role: 'user', text: prompt.trim().slice(0, 800) },
+      ]);
+    } catch (err) {
+      setError(err instanceof ApiError ? err : 'Ask request failed.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleTutor = async (nextStepValue = 0) => {
+    if (!course || !prompt.trim()) return;
+    setIsLoading(true);
+    setError(null);
+    try {
+      const result = await tutorCourseTopic(course.id, {
+        text: prompt.trim(),
+        mode: searchMode,
+        k: 4,
+        student: studentId.trim() || 'student-1',
+        topic: effectiveTopic,
+        task,
+        concepts: conceptsList,
+        step: nextStepValue,
+        wait: waitFlag,
+        history: history.slice(-6),
+      });
+      setTeaching(result);
+      setStep(nextStepValue);
+    } catch (err) {
+      setError(err instanceof ApiError ? err : 'Tutor request failed.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleWorkflow = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!course || !prompt.trim()) return;
+    setIsLoading(true);
+    setError(null);
+    try {
+      const result = await runCourseWorkflow(course.id, {
+        lesson: {
+          text: prompt.trim(),
+          mode: searchMode,
+          k: 4,
+          student: studentId.trim() || 'student-1',
+          topic: effectiveTopic,
+          task,
+          concepts: conceptsList,
+          step,
+          wait: waitFlag,
+        },
+        intent: workflowIntent === 'auto' ? null : workflowIntent,
+      });
+      setOutcome(result);
+    } catch (err) {
+      setError(err instanceof ApiError ? err : 'Workflow execution failed.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="font-editorial text-2xl font-semibold text-navy">
+            Grounded AI Tutor &amp; Course Q&amp;A
+          </h1>
+          <p className="text-xs text-slate-meta">
+            Private course-scoped retrieval, adaptive tutoring, and bounded workflows. Generated
+            content is unverified; extractive passages are shown verbatim.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void onRefreshAiStatus()}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-xs font-medium text-navy-muted hover:text-navy"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          Check AI Status
+        </button>
+      </div>
+
+      {/* Provider availability strip */}
+      {aiStatus && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border-subtle bg-surface px-4 py-2.5 text-[11px] font-mono">
+          <span className="font-sans font-semibold text-navy-muted">Provider:</span>
+          <span className="rounded-full bg-subtle px-2 py-0.5 text-navy">{aiStatus.provider}</span>
+          <span
+            className={`rounded-full px-2 py-0.5 ${
+              aiStatus.dense ? 'bg-emerald-soft text-emerald-text' : 'bg-subtle text-slate-meta'
+            }`}
+          >
+            dense (MiniLM): {aiStatus.dense ? 'ready' : 'off'}
+          </span>
+          <span className="rounded-full bg-subtle px-2 py-0.5 text-navy-muted">
+            reranker: {aiStatus.reranker ? 'ready' : 'off'}
+          </span>
+          <span className="rounded-full bg-subtle px-2 py-0.5 text-navy-muted">
+            generation: {aiStatus.private_generation ? 'enabled' : 'disabled (extractive only)'}
+          </span>
+          {aiStatus.local_available !== null && (
+            <span className="rounded-full bg-subtle px-2 py-0.5 text-navy-muted">
+              ollama local: {aiStatus.local_available ? 'reachable' : 'offline'}
+            </span>
+          )}
+        </div>
+      )}
+
+      {error && <ErrorAlert error={error} onDismiss={() => setError(null)} />}
+
+      {!course ? (
+        <div className="rounded-2xl border border-dashed border-border-strong bg-surface p-10 text-center text-sm text-navy-muted">
+          Create or select a course with uploaded documents to use Ask, Tutor, or Workflows.
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex rounded-lg border border-border-subtle bg-canvas p-0.5 text-xs font-medium">
+              <button
+                type="button"
+                onClick={() => setSubTab('ask')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 ${
+                  subTab === 'ask' ? 'bg-navy text-canvas' : 'text-navy-muted hover:text-navy'
+                }`}
+              >
+                <MessageSquare className="h-3.5 w-3.5" /> Ask Notes
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubTab('tutor')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 ${
+                  subTab === 'tutor' ? 'bg-navy text-canvas' : 'text-navy-muted hover:text-navy'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" /> Adaptive Tutor
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubTab('workflow')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 ${
+                  subTab === 'workflow' ? 'bg-navy text-canvas' : 'text-navy-muted hover:text-navy'
+                }`}
+              >
+                <Workflow className="h-3.5 w-3.5" /> Workflow
+              </button>
+            </div>
+
+            <select
+              aria-label="Retrieval mode"
+              value={searchMode}
+              onChange={(e) => setSearchMode(e.target.value as SearchMode)}
+              className="rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-xs text-navy"
+            >
+              <option value="bm25">BM25</option>
+              <option value="dense">Dense (MiniLM)</option>
+              <option value="hybrid">Hybrid (RRF)</option>
+            </select>
+          </div>
+
+          {(subTab === 'tutor' || subTab === 'workflow') && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
+              <label className="space-y-1 text-navy-muted">
+                <span className="font-semibold">Topic</span>
+                {topicNames.length > 0 ? (
+                  <select
+                    value={effectiveTopic}
+                    onChange={(e) => setSelectedTopic(e.target.value)}
+                    className="w-full rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-navy"
+                  >
+                    {topicNames.map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    value={selectedTopic}
+                    onChange={(e) => setSelectedTopic(e.target.value)}
+                    placeholder="General"
+                    className="w-full rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-navy"
+                  />
+                )}
+              </label>
+
+              <label className="space-y-1 text-navy-muted">
+                <span className="font-semibold">Tutor task</span>
+                <select
+                  value={task}
+                  onChange={(e) => setTask(e.target.value as AiTutorTask)}
+                  className="w-full rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-navy"
+                >
+                  {TUTOR_TASKS.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {subTab === 'workflow' ? (
+                <label className="space-y-1 text-navy-muted">
+                  <span className="font-semibold">Workflow intent</span>
+                  <select
+                    value={workflowIntent}
+                    onChange={(e) =>
+                      setWorkflowIntent(
+                        e.target.value as
+                          | 'auto'
+                          | Exclude<AiWorkflowIntent, 'assess' | 'plan' | 'recover'>,
+                      )
+                    }
+                    className="w-full rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-navy"
+                  >
+                    <option value="auto">Auto-infer (review/quiz/tutor)</option>
+                    <option value="review">review (weak &amp; unassessed)</option>
+                    <option value="quiz">quiz</option>
+                    <option value="tutor">tutor</option>
+                  </select>
+                </label>
+              ) : (
+                <label className="space-y-1 text-navy-muted">
+                  <span className="font-semibold">Concepts (comma-separated)</span>
+                  <input
+                    type="text"
+                    value={conceptsRaw}
+                    onChange={(e) => setConceptsRaw(e.target.value)}
+                    placeholder="Force, Work"
+                    className="w-full rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-navy"
+                  />
+                </label>
+              )}
+            </div>
+          )}
+
+          {subTab === 'tutor' && (
+            <label className="inline-flex items-center gap-2 text-xs text-navy-muted cursor-pointer">
+              <input
+                type="checkbox"
+                checked={waitFlag}
+                onChange={(e) => setWaitFlag(e.target.checked)}
+                className="accent-teal"
+              />
+              <span>Step through concepts one at a time (wait mode)</span>
+            </label>
+          )}
+
+          <form
+            onSubmit={(e) => {
+              if (subTab === 'ask') void handleAsk(e);
+              else if (subTab === 'tutor') {
+                e.preventDefault();
+                void handleTutor(0);
+              } else void handleWorkflow(e);
+            }}
+            className="flex flex-col gap-2 sm:flex-row"
+          >
+            <input
+              type="text"
+              maxLength={1500}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder={
+                subTab === 'ask'
+                  ? 'Ask a question grounded in your uploaded PDFs…'
+                  : subTab === 'tutor'
+                    ? 'Enter your question, concept, or attempted solution…'
+                    : 'e.g. Review weak topics or Quiz me on Force…'
+              }
+              className="flex-1 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2 text-sm text-navy focus:border-teal focus:bg-surface"
+            />
+            <button
+              type="submit"
+              disabled={isLoading || !prompt.trim()}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal px-4 py-2 text-xs font-semibold text-canvas hover:bg-teal-dark disabled:opacity-50"
+            >
+              {isLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+              {subTab === 'ask' ? 'Ask' : subTab === 'tutor' ? 'Start Lesson' : 'Run Workflow'}
+            </button>
+          </form>
+
+          {subTab === 'ask' && answer && <AnswerCard answer={answer} />}
+
+          {subTab === 'tutor' && teaching && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                <div className="flex flex-wrap gap-2">
+                  <span className="rounded bg-subtle px-2 py-0.5 text-navy">
+                    topic: {teaching.topic}
+                  </span>
+                  <span className="rounded bg-subtle px-2 py-0.5 text-navy">
+                    difficulty: {teaching.difficulty}
+                  </span>
+                  <span className="rounded bg-subtle px-2 py-0.5 text-navy">
+                    mastery:{' '}
+                    {teaching.mastery !== null ? `${Math.round(teaching.mastery * 100)}%` : 'unassessed'}
+                  </span>
+                </div>
+                {teaching.next_step !== null && (
+                  <button
+                    type="button"
+                    disabled={isLoading}
+                    onClick={() => void handleTutor(teaching.next_step!)}
+                    className="rounded-lg bg-navy px-3 py-1 font-sans text-xs font-semibold text-canvas hover:bg-navy-soft"
+                  >
+                    Next Step ({teaching.next_step})
+                  </button>
+                )}
+              </div>
+              <AnswerCard answer={teaching.response} title="Tutor Response" />
+            </div>
+          )}
+
+          {subTab === 'workflow' && outcome && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-2 font-mono text-[11px]">
+                <span className="rounded-full bg-teal-soft border border-teal-border px-2.5 py-0.5 text-teal-dark">
+                  intent: {outcome.intent}
+                </span>
+                <span className="rounded-full bg-subtle px-2.5 py-0.5 text-navy">
+                  status: {outcome.status ?? 'done'}
+                </span>
+                <span className="rounded-full bg-subtle px-2.5 py-0.5 text-navy-muted">
+                  engine: {outcome.engine ?? 'python'}
+                </span>
+              </div>
+
+              {(outcome.log ?? []).length > 0 && (
+                <p className="text-[11px] font-mono text-slate-meta">
+                  Steps: {outcome.log?.join(' → ')}
+                </p>
+              )}
+
+              {(outcome.review ?? []).length > 0 && (
+                <div className="rounded-xl border border-amber-border bg-amber-soft/45 p-3 text-xs text-navy">
+                  <strong>Review queue:</strong> {outcome.review?.join(', ')}
+                </div>
+              )}
+
+              {(outcome.path ?? []).length > 0 && (
+                <div className="rounded-xl border border-teal-border bg-teal-soft/50 p-3 text-xs text-navy">
+                  <strong>Path:</strong> {outcome.path?.join(' → ')}
+                </div>
+              )}
+
+              {outcome.teaching && (
+                <AnswerCard answer={outcome.teaching.response} title={`Tutor (${outcome.teaching.topic})`} />
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
