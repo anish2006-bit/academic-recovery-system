@@ -777,6 +777,98 @@
         }
       }
     },
+    "/api/courses/{course}/compare": {
+      "post": {
+        "summary": "Compare Plans",
+        "operationId": "compare_plans_api_courses__course__compare_post",
+        "parameters": [
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Course"
+            }
+          },
+          {
+            "name": "lost_minutes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lost Minutes"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Create"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/Comparison"
+                  },
+                  "title": "Response Compare Plans Api Courses  Course  Compare Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/students": {
+      "get": {
+        "summary": "Students",
+        "operationId": "students_api_students_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array",
+                  "title": "Response Students Api Students Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/plans/{plan_id}/recover": {
       "post": {
         "summary": "Recover",
@@ -2135,6 +2227,43 @@
         ],
         "title": "Chunk"
       },
+      "Comparison": {
+        "properties": {
+          "allocation": {
+            "$ref": "#/components/schemas/Allocation"
+          },
+          "runtime_ms": {
+            "type": "number",
+            "title": "Runtime Ms"
+          },
+          "constraint_violations": {
+            "type": "integer",
+            "title": "Constraint Violations"
+          },
+          "utilization_pct": {
+            "type": "number",
+            "title": "Utilization Pct"
+          },
+          "recovery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Measurement"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "allocation",
+          "runtime_ms",
+          "constraint_violations",
+          "utilization_pct"
+        ],
+        "title": "Comparison"
+      },
       "CourseInput": {
         "properties": {
           "exam_at": {
@@ -2930,6 +3059,33 @@
         ],
         "title": "Lesson"
       },
+      "Measurement": {
+        "properties": {
+          "allocation": {
+            "$ref": "#/components/schemas/Allocation"
+          },
+          "runtime_ms": {
+            "type": "number",
+            "title": "Runtime Ms"
+          },
+          "constraint_violations": {
+            "type": "integer",
+            "title": "Constraint Violations"
+          },
+          "utilization_pct": {
+            "type": "number",
+            "title": "Utilization Pct"
+          }
+        },
+        "type": "object",
+        "required": [
+          "allocation",
+          "runtime_ms",
+          "constraint_violations",
+          "utilization_pct"
+        ],
+        "title": "Measurement"
+      },
       "Mode": {
         "type": "string",
         "enum": [
@@ -3315,6 +3471,11 @@
       },
       "Profile": {
         "properties": {
+          "bkt_calibrated": {
+            "type": "boolean",
+            "title": "Bkt Calibrated",
+            "default": false
+          },
           "topics": {
             "additionalProperties": {
               "$ref": "#/components/schemas/Estimate"

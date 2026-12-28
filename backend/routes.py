@@ -1,4 +1,4 @@
-from . import semantic
+from . import semantic, comparison
 from typing import Annotated, Literal
 from pydantic import AwareDatetime, Field
 from sqlalchemy import delete
@@ -269,6 +269,7 @@ class Observation(BaseModel):
 
 
 class Profile(BaseModel):
+    bkt_calibrated: bool = False
     topics: dict[str, mastery.Estimate]
     history: list[Observation]
 
@@ -287,13 +288,40 @@ def profile(c: Course, s: DB, student: Name) -> Profile:
     )
 
 
-@router.post(root + "/optimize")
-def optimize(c: Course, s: DB, body: recovery.Create) -> recovery.Change:
+def validate_requirements(c: int, s: Session, body: recovery.Create) -> None:
     saved = {t.name: set(t.requires) for t in topics(s, c)}
     for t in body.topics:
         if t.name in saved and not saved[t.name].issubset(t.requires):
             raise HTTPException(422, "Include saved prerequisites")
+
+
+@router.post(root + "/optimize")
+def optimize(c: Course, s: DB, body: recovery.Create) -> recovery.Change:
+    validate_requirements(c, s, body)
     return recovery.create(s, c, body)
+
+
+@router.post(root + "/compare")
+def compare_plans(
+    c: Course,
+    s: DB,
+    body: recovery.Create,
+    lost_minutes: int | None = Query(None, ge=0),
+) -> dict[str, comparison.Comparison]:
+    validate_requirements(c, s, body)
+    window = body.model_copy(deep=True)
+    recovery.refresh(s, c, window)
+    return comparison.compare(window, lost_minutes)
+
+
+@router.get("/students")
+def students(s: DB) -> list[str]:
+    ids = (
+        select(db.StudyPlan.student)
+        .union(select(db.Attempt.student), select(db.Mastery.student))
+        .subquery()
+    )
+    return list(s.scalars(select(ids.c.student).order_by(ids.c.student)))
 
 
 def find_plan(s: Session, plan_id: int) -> db.StudyPlan:

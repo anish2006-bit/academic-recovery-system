@@ -278,3 +278,47 @@ class Routes(TestCase):
             "Z",
         )
         self.assertEqual(self.client.delete(root).status_code, 204)
+
+    def test_read_only_comparison(self):
+        root = "/api/courses/1"
+        request = dict(
+            student="s",
+            available_minutes=45,
+            break_minutes=5,
+            revision_minutes=5,
+            topics=[
+                dict(name="A", weight=2, mastery=0, minutes=15),
+                dict(name="B", weight=4, mastery=0, minutes=15),
+            ],
+        )
+        self.client.post(
+            root + "/graph", json=[dict(name="A"), dict(name="B", requires=["A"])]
+        )
+        self.assertEqual(
+            self.client.post(root + "/compare", json=request).status_code, 422
+        )
+        request["topics"][1]["requires"] = ["A"]
+        self.client.post(
+            root + "/assessments", json=dict(student="s", topic="A", correct=True)
+        )
+        self.assertEqual(self.client.get("/api/students").json(), ["s"])
+        before = self.client.get(root + "/mastery?student=s").json()
+        comparison = self.client.post(
+            root + "/compare?lost_minutes=30", json=request
+        ).json()
+        self.assertEqual(set(comparison), {"equal", "priority", "marginal", "dp"})
+        for measurement in comparison.values():
+            self.assertGreaterEqual(measurement["runtime_ms"], 0)
+            self.assertEqual(measurement["constraint_violations"], 0)
+            self.assertAlmostEqual(measurement["utilization_pct"], 100 * 30 / 45)
+            self.assertEqual(measurement["recovery"]["allocation"]["sessions"], [])
+        self.assertEqual(
+            self.client.post(
+                root + "/compare?lost_minutes=46", json=request
+            ).status_code,
+            422,
+        )
+        self.assertEqual(self.client.get(root + "/plans?student=s").json(), [])
+        self.assertEqual(self.client.get(root + "/mastery?student=s").json(), before)
+        saved = self.client.post(root + "/optimize", json=request).json()
+        self.assertEqual(comparison["marginal"]["allocation"], saved["allocation"])

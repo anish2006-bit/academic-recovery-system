@@ -63,3 +63,29 @@ class GraphTests(TestCase):
         nodes[-1].requires = ["C"]
         with self.assertRaises(ValueError):
             analyze(nodes, set())
+
+
+class MigrationTests(TestCase):
+    def test_existing_course(self):
+        import sqlite3
+
+        with TemporaryDirectory() as folder:
+            filename = Path(folder) / "legacy.db"
+            connection = sqlite3.connect(filename)
+            connection.execute(
+                "CREATE TABLE courses (id INTEGER PRIMARY KEY, name VARCHAR NOT NULL)"
+            )
+            connection.execute("INSERT INTO courses VALUES (42,'Existing')")
+            connection.commit()
+            connection.close()
+            factory = db.database("sqlite:///" + filename.as_posix())
+            try:
+                with factory.begin() as session:
+                    self.assertEqual(session.get(db.Course, 42).name, "Existing")
+                    session.add(db.CourseSettings(course_id=42, daily_minutes=90))
+                with factory() as session:
+                    self.assertEqual(
+                        session.query(db.CourseSettings).one().daily_minutes, 90
+                    )
+            finally:
+                factory.kw["bind"].dispose()
