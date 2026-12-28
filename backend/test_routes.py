@@ -19,11 +19,21 @@ class Routes(TestCase):
 
         app.dependency_overrides[db.session] = override
         self.addCleanup(app.dependency_overrides.pop, db.session)
+        self.factory = factory
         self.client = TestClient(app)
+        self.client.headers["Authorization"] = self.register("alice")
         self.addCleanup(self.client.close)
         self.assertEqual(
             self.client.post("/api/courses", json={"name": "Math"}).status_code, 200
         )
+
+    def register(self, username):
+        response = self.client.post(
+            "/api/auth/register",
+            json=dict(username=username, password="long synthetic passphrase"),
+        )
+        self.assertEqual(response.status_code, 200)
+        return "Bearer " + response.json()["access_token"]
 
     def test_flow(self):
         root = "/api/courses/1"
@@ -322,3 +332,77 @@ class Routes(TestCase):
         self.assertEqual(self.client.get(root + "/mastery?student=s").json(), before)
         saved = self.client.post(root + "/optimize", json=request).json()
         self.assertEqual(comparison["marginal"]["allocation"], saved["allocation"])
+
+    def test_login_logout_expiry(self):
+        from unittest.mock import patch
+
+        self.assertEqual(self.client.get("/api/auth/me").json(), {"username": "alice"})
+        self.assertEqual(self.client.post("/api/auth/logout").status_code, 204)
+        self.assertEqual(self.client.get("/api/courses").status_code, 401)
+        self.client.headers.pop("Authorization")
+        self.assertEqual(self.client.get("/api/courses").status_code, 401)
+        body = dict(username="Alice", password="another wrong passphrase")
+        self.assertEqual(
+            self.client.post("/api/auth/login", json=body).status_code, 401
+        )
+        body["password"] = "long synthetic passphrase"
+        login = self.client.post("/api/auth/login", json=body)
+        self.assertEqual(login.headers["Cache-Control"], "no-store")
+        token = login.json()["access_token"]
+        self.client.headers["Authorization"] = "Bearer " + token
+        self.assertEqual(self.client.get("/api/courses").status_code, 200)
+        with patch("backend.auth.time", return_value=login.json()["expires_at"] + 1):
+            self.assertEqual(self.client.get("/api/auth/me").status_code, 401)
+        with self.factory() as s:
+            self.assertNotEqual(s.query(db.Login).one().digest, token.encode())
+            self.assertNotEqual(
+                s.query(db.Account).one().digest, body["password"].encode()
+            )
+        bad = self.client.post(
+            "/api/auth/register", json={"password": "never echo this"}
+        )
+        self.assertNotIn("never echo this", bad.text)
+
+    def test_access_boundaries(self):
+        from .assign_course import assign
+
+        root = "/api/courses/1"
+        self.client.post(
+            root + "/optimize",
+            json=dict(
+                student="alice",
+                available_minutes=30,
+                topics=[dict(name="A", weight=1, mastery=0)],
+            ),
+        )
+        self.client.headers["Authorization"] = self.register("bob")
+        self.assertFalse(self.client.get("/api/courses").json())
+        self.assertFalse(self.client.get("/api/students").json())
+        for url in [
+            root + "/documents",
+            root + "/graph",
+            root + "/diagnostics",
+            root + "/mastery?student=alice",
+            "/api/plans/1/revisions",
+        ]:
+            self.assertEqual(self.client.get(url).status_code, 404, url)
+        self.assertEqual(
+            self.client.post(root + "/ai/ask", json={"text": "secret"}).status_code, 404
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/plans/1/recover", json={"session_id": 1, "status": "missed"}
+            ).status_code,
+            404,
+        )
+        self.assertEqual(self.client.delete(root).status_code, 404)
+        with self.factory.begin() as s:
+            s.add(db.Course(name="Legacy"))
+        self.assertFalse(self.client.get("/api/courses").json())
+        with self.factory.begin() as s:
+            assign(s, 2, "bob")
+            with self.assertRaises(ValueError):
+                assign(s, 1, "bob")
+        self.assertEqual(
+            [c["name"] for c in self.client.get("/api/courses").json()], ["Legacy"]
+        )

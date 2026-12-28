@@ -134,3 +134,24 @@ class Reason(Base):
     topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id"))
     parent_id: Mapped[int] = mapped_column(ForeignKey("topics.id"))
     note: Mapped[str]
+
+
+class Account(Base):
+    __tablename__ = "accounts"
+    username: Mapped[str] = mapped_column(unique=True)
+    salt: Mapped[bytes]
+    digest: Mapped[bytes]
+    iterations: Mapped[int]
+
+
+class Login(Base):
+    __tablename__ = "logins"
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+    digest: Mapped[bytes] = mapped_column(unique=True)
+    expires: Mapped[int]
+
+
+class Ownership(CourseItem, Base):
+    __tablename__ = "course_owners"
+    __table_args__ = (UniqueConstraint("course_id"),)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)

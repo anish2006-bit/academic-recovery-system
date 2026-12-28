@@ -103,6 +103,121 @@
         }
       }
     },
+    "/api/auth/register": {
+      "post": {
+        "summary": "Register",
+        "operationId": "register_api_auth_register_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Credentials"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Access"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "summary": "Login",
+        "operationId": "login_api_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Credentials"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Access"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "summary": "Me",
+        "operationId": "me_api_auth_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Identity"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "summary": "Logout",
+        "operationId": "logout_api_auth_logout_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/courses": {
       "get": {
         "summary": "Courses",
@@ -122,7 +237,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       },
       "post": {
         "summary": "Create Course",
@@ -158,13 +278,23 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/courses/{course}/documents": {
       "post": {
         "summary": "Upload",
         "operationId": "upload_api_courses__course__documents_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "course",
@@ -288,6 +418,11 @@
       "get": {
         "summary": "Documents List",
         "operationId": "documents_list_api_courses__course__documents_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "course",
@@ -331,6 +466,11 @@
       "get": {
         "summary": "Search",
         "operationId": "search_api_courses__course__search_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "course",
@@ -407,6 +547,11 @@
       "get": {
         "summary": "Get Graph",
         "operationId": "get_graph_api_courses__course__graph_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "course",
@@ -481,6 +626,11 @@
       "post": {
         "summary": "Update Graph",
         "operationId": "update_graph_api_courses__course__graph_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "course",
@@ -536,6 +686,11 @@
       "get": {
         "summary": "History",
         "operationId": "history_api_courses__course__pyq_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "course",
@@ -633,6 +788,11 @@
       "post": {
         "summary": "Assess",
         "operationId": "assess_api_courses__course__assessments_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "course",
@@ -682,6 +842,11 @@
       "get": {
         "summary": "Profile",
         "operationId": "profile_api_courses__course__mastery_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "course",
@@ -732,6 +897,11 @@
       "post": {
         "summary": "Optimize",
         "operationId": "optimize_api_courses__course__optimize_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "course",
@@ -781,6 +951,11 @@
       "post": {
         "summary": "Compare Plans",
         "operationId": "compare_plans_api_courses__course__compare_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "course",
@@ -866,13 +1041,23 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/plans/{plan_id}/recover": {
       "post": {
         "summary": "Recover",
         "operationId": "recover_api_plans__plan_id__recover_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "plan_id",
@@ -922,6 +1107,11 @@
       "get": {
         "summary": "Revisions",
         "operationId": "revisions_api_plans__plan_id__revisions_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "plan_id",
@@ -965,6 +1155,11 @@
       "patch": {
         "summary": "Patch Course",
         "operationId": "patch_course_api_courses__course__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "course",
@@ -1012,6 +1207,11 @@
       "delete": {
         "summary": "Delete Course",
         "operationId": "delete_course_api_courses__course__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "course",
@@ -1044,6 +1244,11 @@
       "get": {
         "summary": "Saved Plans",
         "operationId": "saved_plans_api_courses__course__plans_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "course",
@@ -1098,6 +1303,11 @@
       "patch": {
         "summary": "Edit Document",
         "operationId": "edit_document_api_courses__course__documents__document_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "document_id",
@@ -1154,6 +1364,11 @@
       "delete": {
         "summary": "Remove Document",
         "operationId": "remove_document_api_courses__course__documents__document_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "document_id",
@@ -1195,6 +1410,11 @@
       "get": {
         "summary": "Stored Pages",
         "operationId": "stored_pages_api_courses__course__documents__document_id__pages_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "document_id",
@@ -1247,6 +1467,11 @@
       "patch": {
         "summary": "Patch Topic",
         "operationId": "patch_topic_api_courses__course__graph__topic__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "topic",
@@ -1303,6 +1528,11 @@
       "delete": {
         "summary": "Remove Topic",
         "operationId": "remove_topic_api_courses__course__graph__topic__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "topic",
@@ -1344,6 +1574,11 @@
       "post": {
         "summary": "Add Question",
         "operationId": "add_question_api_courses__course__diagnostics_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "course",
@@ -1391,6 +1626,11 @@
       "get": {
         "summary": "Questions",
         "operationId": "questions_api_courses__course__diagnostics_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "course",
@@ -1452,6 +1692,11 @@
       "post": {
         "summary": "Grade",
         "operationId": "grade_api_courses__course__diagnostics__question_id__grade_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "question_id",
@@ -1513,6 +1758,11 @@
         ],
         "summary": "Availability",
         "operationId": "availability_api_ai_status_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "probe",
@@ -1587,7 +1837,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/courses/{course}/ai/search": {
@@ -1597,6 +1852,11 @@
         ],
         "summary": "Search",
         "operationId": "search_api_courses__course__ai_search_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "course",
@@ -1653,6 +1913,11 @@
         ],
         "summary": "Ask",
         "operationId": "ask_api_courses__course__ai_ask_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "course",
@@ -1705,6 +1970,11 @@
         ],
         "summary": "Teach",
         "operationId": "teach_api_courses__course__ai_tutor_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "course",
@@ -1757,6 +2027,11 @@
         ],
         "summary": "Execute",
         "operationId": "execute_api_courses__course__ai_workflow_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "course",
@@ -1805,6 +2080,34 @@
   },
   "components": {
     "schemas": {
+      "Access": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "access_token": {
+            "type": "string",
+            "title": "Access Token"
+          },
+          "token_type": {
+            "type": "string",
+            "title": "Token Type",
+            "default": "bearer"
+          },
+          "expires_at": {
+            "type": "integer",
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "access_token",
+          "expires_at"
+        ],
+        "title": "Access"
+      },
       "Action": {
         "properties": {
           "lesson": {
@@ -2480,6 +2783,27 @@
         ],
         "title": "Create"
       },
+      "Credentials": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{3,64}$",
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "title": "Password",
+            "writeOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "Credentials"
+      },
       "DocumentPatch": {
         "properties": {
           "kind": {
@@ -2887,6 +3211,19 @@
           "score"
         ],
         "title": "Hit"
+      },
+      "Identity": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "title": "Username"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username"
+        ],
+        "title": "Identity"
       },
       "Item": {
         "properties": {
@@ -4218,6 +4555,12 @@
           "type"
         ],
         "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "type": "http",
+        "scheme": "bearer"
       }
     }
   }

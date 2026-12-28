@@ -54,18 +54,29 @@ def create_course(body: CourseInput, s: DB) -> CourseView:
     row = db.Course(name=body.name)
     s.add(row)
     s.flush()
+    s.add(db.Ownership(course_id=row.id, account_id=s.info["account_id"]))
     return course_view(s, row, body)
 
 
 @router.get("/courses")
 def courses(s: DB) -> list[CourseView]:
     return [
-        course_view(s, c) for c in s.scalars(select(db.Course).order_by(db.Course.id))
+        course_view(s, c)
+        for c in s.scalars(
+            select(db.Course)
+            .join(db.Ownership)
+            .where(db.Ownership.account_id == s.info["account_id"])
+            .order_by(db.Course.id)
+        )
     ]
 
 
 def course_id(course: int, s: DB) -> int:
-    if not s.get(db.Course, course):
+    if not s.scalar(
+        select(db.Ownership.id).filter_by(
+            course_id=course, account_id=s.info["account_id"]
+        )
+    ):
         raise HTTPException(404, "Unknown course")
     return course
 
@@ -316,9 +327,18 @@ def compare_plans(
 
 @router.get("/students")
 def students(s: DB) -> list[str]:
+    owned = select(db.Ownership.course_id).filter_by(account_id=s.info["account_id"])
     ids = (
         select(db.StudyPlan.student)
-        .union(select(db.Attempt.student), select(db.Mastery.student))
+        .where(db.StudyPlan.course_id.in_(owned))
+        .union(
+            select(db.Attempt.student)
+            .join(db.Topic)
+            .where(db.Topic.course_id.in_(owned)),
+            select(db.Mastery.student)
+            .join(db.Topic)
+            .where(db.Topic.course_id.in_(owned)),
+        )
         .subquery()
     )
     return list(s.scalars(select(ids.c.student).order_by(ids.c.student)))
@@ -333,12 +353,14 @@ def find_plan(s: Session, plan_id: int) -> db.StudyPlan:
 
 @router.post("/plans/{plan_id}/recover")
 def recover(plan_id: int, s: DB, body: recovery.Report) -> recovery.Change:
-    return recovery.revise(s, find_plan(s, plan_id), body)
+    plan = find_plan(s, plan_id)
+    course_id(plan.course_id, s)
+    return recovery.revise(s, plan, body)
 
 
 @router.get("/plans/{plan_id}/revisions")
 def revisions(plan_id: int, s: DB) -> list[recovery.Change]:
-    find_plan(s, plan_id)
+    course_id(find_plan(s, plan_id).course_id, s)
     return [
         recovery.Change(**r.change)
         for r in s.scalars(
@@ -369,6 +391,7 @@ def delete_course(c: Course, s: DB) -> None:
         s.execute(delete(table).where(table.topic_id.in_(topic_ids)))
     for table in (db.StudyPlan, db.Document, db.Topic, db.CourseSettings):
         s.execute(delete(table).filter_by(course_id=c))
+    s.execute(delete(db.Ownership).filter_by(course_id=c))
     s.delete(s.get(db.Course, c))
 
 

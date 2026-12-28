@@ -4,6 +4,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 from .planner import Plan, Request, schedule
 from .pdf import extract_pages
+from .auth import router as auth_router, require_account
+from fastapi import Depends
 from .routes import router
 from .diagnostics import router as diagnostics_router
 from .ai_routes import router as ai_router
@@ -22,9 +24,9 @@ def plan(request: Request) -> Plan:
 
 
 app.post("/api/pages")(extract_pages)
-app.include_router(router)
-app.include_router(diagnostics_router)
-app.include_router(ai_router)
+app.include_router(auth_router)
+for protected in (router, diagnostics_router, ai_router):
+    app.include_router(protected, dependencies=[Depends(require_account)])
 
 
 @app.exception_handler(ValueError)
@@ -38,3 +40,16 @@ async def conflict(request: HTTPRequest, exc: Exception) -> JSONResponse:
     return JSONResponse(
         {"detail": "Concurrent change. Reload and retry."}, status_code=409
     )
+
+
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: HTTPRequest, exc: RequestValidationError):
+    if request.url.path.startswith("/api/auth/"):
+        return JSONResponse(
+            {"detail": "Invalid authentication request"}, status_code=422
+        )
+    return await request_validation_exception_handler(request, exc)
