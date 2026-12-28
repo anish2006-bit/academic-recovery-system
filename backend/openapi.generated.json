@@ -2098,6 +2098,52 @@
           }
         }
       }
+    },
+    "/api/ai/public-tutor": {
+      "post": {
+        "tags": [
+          "Academic assistance"
+        ],
+        "summary": "Public Lesson",
+        "operationId": "public_lesson_api_ai_public_tutor_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicPrompt"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -3864,6 +3910,76 @@
           "history"
         ],
         "title": "Profile"
+      },
+      "PublicPrompt": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Question"
+          },
+          "public_passage": {
+            "type": "string",
+            "maxLength": 1600,
+            "minLength": 8,
+            "pattern": "\\S",
+            "title": "Public Passage"
+          },
+          "task": {
+            "$ref": "#/components/schemas/Mode",
+            "default": "beginner"
+          },
+          "consent_public_gemini": {
+            "type": "boolean",
+            "title": "Consent Public Gemini",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "question",
+          "public_passage"
+        ],
+        "title": "PublicPrompt"
+      },
+      "PublicResult": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "excerpt": {
+            "type": "string",
+            "title": "Excerpt"
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "excerpt"
+        ],
+        "title": "PublicResult"
       },
       "Query": {
         "properties": {

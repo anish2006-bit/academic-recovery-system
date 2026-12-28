@@ -90,7 +90,7 @@ def answer(
 ) -> Answer:
     if not hits:
         return Answer(status="insufficient", sources=[])
-    if not provider:
+    if not provider or provider.name == "gemini":
         return Answer(status="extractive", sources=hits)
     data = dict(
         question=q.text,

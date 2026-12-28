@@ -13,6 +13,7 @@ def load_provider_settings(path: Path) -> None:
         "OLLAMA_MODEL",
         "ALLOW_CLOUD",
         "GEMINI_MODEL",
+        "GEMINI_FREE_TIER_CONFIRMED",
         "GEMINI_API_KEY",
         "MINILM_DIR",
         "LOCAL_EMBEDDINGS",
@@ -93,7 +94,7 @@ class Remote:
                 "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {
                     "responseMimeType": "application/json",
-                    "maxOutputTokens": 2048,
+                    "maxOutputTokens": 1024,
                 },
             }
         else:
@@ -112,7 +113,8 @@ class Remote:
                 ],
                 options=dict(num_predict=2048),
             )
-        for attempt in range(3):
+        attempts = 1 if self.name == "gemini" else 3
+        for attempt in range(attempts):
             try:
                 response = httpx.post(
                     url,
@@ -126,7 +128,7 @@ class Remote:
                     follow_redirects=False,
                 )
                 if response.status_code == 429 or response.status_code >= 500:
-                    if attempt == 2:
+                    if attempt == attempts - 1:
                         raise Failure(
                             "rate_limited"
                             if response.status_code == 429
@@ -150,7 +152,7 @@ class Remote:
                     generation=Generation.model_validate_json(raw), tokens=tokens
                 )
             except httpx.TransportError:
-                if attempt == 2:
+                if attempt == attempts - 1:
                     raise Failure("unavailable") from None
             except httpx.HTTPStatusError:
                 raise Failure("unavailable") from None

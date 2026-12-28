@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from . import providers, rag, semantic, solver, tutor, workflow
+from . import public_tutor, providers, rag, semantic, solver, tutor, workflow
 from .routes import Course, DB, resources, root
 from .retrieval import Hit
 
@@ -71,3 +71,8 @@ def teach(c: Course, s: DB, lesson: tutor.Lesson) -> tutor.Teaching:
 @router.post(root + "/ai/workflow")
 def execute(c: Course, s: DB, action: workflow.Action) -> workflow.Outcome:
     return workflow.run(s, c, action)
+
+
+@router.post("/ai/public-tutor")
+def public_lesson(body: public_tutor.PublicPrompt) -> public_tutor.PublicResult:
+    return public_tutor.generate(body)
