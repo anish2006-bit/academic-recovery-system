@@ -9,44 +9,45 @@ export function AlgorithmInfoView() {
             <Calculator className="h-5 w-5" aria-hidden="true" />
           </div>
           <h1 className="font-editorial text-2xl font-semibold text-navy">
-            How the Deterministic Planner Works
+            Algorithms, Models &amp; Known Limitations
           </h1>
         </div>
 
-        <p className="text-sm leading-relaxed text-navy-muted">
-          Academic Recovery plans <strong>one remaining study window at a time</strong>, excluding
-          breaks, strictly in <strong>15-minute blocks</strong>. Every calculation runs
-          deterministically on your local FastAPI backend (<span className="font-mono text-xs">POST /api/plan</span>)
-          — there are no hidden AI calls or random scores.
-        </p>
-
-        <div className="rounded-xl border border-border-subtle bg-canvas p-4 space-y-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-teal-dark">
-            Greedy Marginal Gain Heuristic
-          </h2>
-          <p className="font-mono text-xs sm:text-sm text-navy bg-surface border border-border-subtle rounded-lg px-3.5 py-2.5 overflow-x-auto">
-            score = weight × (1 − mastery) × exp(−spent / minutes) × (1 − exp(−15 / minutes))
+        <div className="space-y-2 text-sm text-navy-muted leading-relaxed">
+          <h2 className="font-semibold text-navy">Scheduling Methods</h2>
+          <p>
+            The original stateless <span className="font-mono text-xs">/api/plan</span> endpoint
+            interleaves 15-minute blocks using a greedy marginal exponential-gain rule. The course
+            optimizer (<span className="font-mono text-xs">/api/courses/&#123;c&#125;/optimize</span>)
+            schedules one contiguous session per topic in topological order with deadlines, breaks,
+            revision reserve, and disruption penalties across four modes: <span className="font-mono text-xs">equal</span>,{' '}
+            <span className="font-mono text-xs">priority</span>, <span className="font-mono text-xs">marginal</span>,
+            and beam-pruned <span className="font-mono text-xs">dp</span> (512 states/stage).
           </p>
-          <p className="text-xs leading-relaxed text-navy-muted">
-            At each 15-minute step, the planner filters to eligible topics (not yet cleared, with
-            all prerequisites cleared) and picks the topic with the highest estimated marginal gain.
+          <p>
+            A prerequisite clears at <strong>80% mastery</strong> or after its planned duration
+            rounded up to 15 minutes. Utility uses exponential saturation with rate per minute and
+            offers no global optimality or exam-performance guarantee.
           </p>
         </div>
 
-        <div className="space-y-2.5">
-          <h2 className="text-sm font-semibold text-navy">Prerequisite Clearance Rules</h2>
-          <ul className="list-disc space-y-1.5 pl-5 text-sm text-navy-muted leading-relaxed">
+        <div className="space-y-2 text-sm text-navy-muted leading-relaxed">
+          <h2 className="font-semibold text-navy">Retrieval, PYQ Parsing &amp; Mastery Models</h2>
+          <ul className="list-disc space-y-1.5 pl-5">
             <li>
-              A topic clears immediately if its input mastery is <strong>80% or higher</strong>{' '}
-              (<span className="font-mono text-xs">mastery &gt;= 0.8</span>).
+              <strong>Search:</strong> Defaults to offline BM25 over word-chunked PDF pages. Hybrid
+              mode requires <span className="font-mono text-xs">requirements-ml.txt</span> and{' '}
+              <span className="font-mono text-xs">LOCAL_EMBEDDINGS</span>; no model is bundled.
             </li>
             <li>
-              Otherwise, it clears once its scheduled time reaches its planned duration{' '}
-              <strong>rounded up to the nearest 15-minute block</strong>.
+              <strong>PYQ analytics:</strong> Uses numbered lines per page, explicit integer marks,
+              and supplied exam years. Topic matching selects the highest positive cosine similarity
+              against topic names. Counts reflect historical samples only.
             </li>
             <li>
-              Topics that have not reached their planned duration remain in{' '}
-              <strong>deferred</strong> — including <em>partly covered</em> topics.
+              <strong>Mastery tracking:</strong> Combines BKT and Beta posterior mean/SD estimates.
+              Both models are uncalibrated, and stored BKT overrides submitted mastery by topic name
+              during optimization.
             </li>
           </ul>
         </div>
@@ -54,13 +55,13 @@ export function AlgorithmInfoView() {
         <div className="rounded-xl border border-amber-border/80 bg-amber-soft/50 p-4 space-y-1.5">
           <div className="flex items-center gap-2 text-amber-text font-semibold text-sm">
             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Important Limitations</span>
+            <span>Operational Limitations</span>
           </div>
           <ul className="list-disc space-y-1 pl-5 text-xs text-amber-text leading-relaxed">
-            <li>This greedy heuristic can miss globally valuable prerequisite chains.</li>
-            <li>There is no guarantee of mathematical optimality or exam performance.</li>
-            <li>Scheduled time is not proof of learning; update your mastery estimates honestly.</li>
-            <li>Automatic tracking, authentication, OCR, and database persistence are not yet built.</li>
+            <li>Only the first pending session can be reported as completed or missed during recovery.</li>
+            <li>No authentication, OCR, automatic question grading, or course deletion endpoints exist yet.</li>
+            <li>Missing backend contracts are documented in <span className="font-mono">frontend/BACKEND_REQUESTS.md</span>.</li>
+            <li>Scheduled study time is not proof of learning; update estimates honestly.</li>
           </ul>
         </div>
       </section>
@@ -74,26 +75,23 @@ export function AlgorithmInfoView() {
           <ul className="space-y-2 text-xs text-navy-muted leading-relaxed">
             <li className="flex items-start gap-2">
               <Lock className="h-3.5 w-3.5 shrink-0 text-teal mt-0.5" />
-              <span>All requests route exclusively via Vite&apos;s <span className="font-mono">/api</span> proxy to <span className="font-mono">http://127.0.0.1:8000</span>.</span>
+              <span>Vite proxies <span className="font-mono">/api</span> exclusively to local <span className="font-mono">http://127.0.0.1:8001</span>.</span>
             </li>
             <li className="flex items-start gap-2">
               <Lock className="h-3.5 w-3.5 shrink-0 text-teal mt-0.5" />
-              <span>Uploaded PDF bytes and extracted text stay in memory only and are never saved to localStorage, cookies, or external servers.</span>
+              <span>The updated backend persists extracted text, graphs, attempts, and plans locally in SQLite (<span className="font-mono">recovery.sqlite3</span>). Use trusted PDFs only.</span>
             </li>
             <li className="flex items-start gap-2">
               <Lock className="h-3.5 w-3.5 shrink-0 text-teal mt-0.5" />
-              <span>Fonts are bundled locally (<span className="font-mono">@fontsource</span>) with zero external CDN requests.</span>
+              <span>The stateless Local Page Reader keeps PDF text in memory only and never writes document contents to browser storage.</span>
             </li>
           </ul>
         </section>
 
         <section className="rounded-2xl border border-border-subtle bg-surface p-6 shadow-[var(--shadow-card)] space-y-3">
           <h2 className="font-editorial text-lg font-semibold text-navy">
-            Open-Source Dependencies &amp; Licenses
+            Open-Source Frontend Licenses
           </h2>
-          <p className="text-xs text-slate-meta">
-            No paid APIs, SaaS SDKs, or proprietary services are used.
-          </p>
           <div className="divide-y divide-border-subtle text-xs">
             {[
               ['React & React DOM', 'MIT'],

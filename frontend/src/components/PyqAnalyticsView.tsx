@@ -1,0 +1,361 @@
+import { AlertTriangle, BarChart2, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ApiError, fetchPyqHistory } from '../lib/api';
+import { computeYearTrendSeries, extractDistinctYears, filterPyqByYears } from '../lib/pyq';
+import { CourseView, PyqHistoryResponse } from '../types/api';
+import { ErrorAlert } from './ErrorAlert';
+
+interface PyqAnalyticsViewProps {
+  course: CourseView | null;
+}
+
+export function PyqAnalyticsView({ course }: PyqAnalyticsViewProps) {
+  const [decayRaw, setDecayRaw] = useState('0.8');
+  const [thresholdRaw, setThresholdRaw] = useState('0.65');
+  const [data, setData] = useState<PyqHistoryResponse | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<ApiError | string | null>(null);
+  const [selectedYears, setSelectedYears] = useState<number[]>([]);
+  const [activeGroup, setActiveGroup] = useState<number | null>(null);
+
+  const loadPyq = useCallback(async () => {
+    if (!course) return;
+    setIsLoading(true);
+    setError(null);
+    try {
+      const result = await fetchPyqHistory(course.id, {
+        decay: Math.min(1, Math.max(0, Number(decayRaw) || 0.8)),
+        threshold: Math.min(1, Math.max(0.05, Number(thresholdRaw) || 0.65)),
+      });
+      setData(result);
+    } catch (err) {
+      setError(err instanceof ApiError ? err : 'Failed to load PYQ analytics.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [course, decayRaw, thresholdRaw]);
+
+  useEffect(() => {
+    void loadPyq();
+  }, [loadPyq]);
+
+  const years = useMemo(() => (data ? extractDistinctYears(data.questions) : []), [data]);
+  const filtered = useMemo(
+    () => (data ? filterPyqByYears(data, selectedYears, Number(decayRaw) || 0.8) : null),
+    [data, selectedYears, decayRaw],
+  );
+  const yearTrend = useMemo(
+    () => (data ? computeYearTrendSeries(data.questions) : []),
+    [data],
+  );
+
+  const freqEntries = filtered
+    ? Object.entries(filtered.frequency).sort((a, b) => b[1] - a[1])
+    : [];
+  const marksEntries = filtered
+    ? Object.entries(filtered.knownMarks).sort((a, b) => b[1] - a[1])
+    : [];
+  const maxFreq = Math.max(1, ...freqEntries.map(([, v]) => v));
+  const maxMarks = Math.max(1, ...marksEntries.map(([, v]) => v));
+  const maxTrend = Math.max(1, ...yearTrend.map((t) => t.totalQuestions));
+
+  const repeatedGroups = filtered ? filtered.groups.filter((g) => g.questions.length > 1) : [];
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="font-editorial text-2xl font-semibold text-navy">
+            Previous-Year Question Analytics
+          </h1>
+          <p className="text-xs text-slate-meta">
+            Historical counts extracted from documents classified as <span className="font-mono">exam</span>.
+            Counts do not predict future exam papers.
+          </p>
+        </div>
+
+        {course && (
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <label className="inline-flex items-center gap-1.5 text-navy-muted">
+              <span>Decay</span>
+              <input
+                type="number"
+                min={0}
+                max={1}
+                step={0.05}
+                value={decayRaw}
+                onChange={(e) => setDecayRaw(e.target.value)}
+                className="w-16 rounded-lg border border-border-subtle bg-surface px-2 py-1 font-mono text-xs text-navy"
+              />
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-navy-muted">
+              <span>Similarity</span>
+              <input
+                type="number"
+                min={0.05}
+                max={1}
+                step={0.05}
+                value={thresholdRaw}
+                onChange={(e) => setThresholdRaw(e.target.value)}
+                className="w-16 rounded-lg border border-border-subtle bg-surface px-2 py-1 font-mono text-xs text-navy"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => void loadPyq()}
+              disabled={isLoading}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-navy px-3 py-1.5 font-semibold text-canvas hover:bg-navy-soft disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+          </div>
+        )}
+      </div>
+
+      {error && <ErrorAlert error={error} onRetry={() => void loadPyq()} />}
+
+      {!course ? (
+        <div className="rounded-2xl border border-dashed border-border-strong bg-surface p-10 text-center text-sm text-navy-muted">
+          Create or select a course and upload exam PDFs to analyze historical questions.
+        </div>
+      ) : data && filtered ? (
+        <>
+          {/* Uncertainty & data coverage notice */}
+          <div className="rounded-2xl border border-amber-border/80 bg-amber-soft/45 px-5 py-3.5 text-xs text-amber-text space-y-1.5">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+              <p className="leading-relaxed font-medium">{data.warning}</p>
+            </div>
+            <div className="flex flex-wrap gap-3 font-mono text-[11px] pl-6">
+              <span>Papers: {data.papers}</span>
+              <span>Questions: {data.questions.length}</span>
+              <span>Missing marks: {data.missing_marks}</span>
+              <span>Missing year: {data.missing_year}</span>
+              <span>Unmatched topics: {data.unmatched}</span>
+            </div>
+          </div>
+
+          {/* Year filter bar */}
+          {years.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-semibold text-navy-muted">Filter year (client-side):</span>
+              <button
+                type="button"
+                onClick={() => setSelectedYears([])}
+                className={`rounded-full border px-2.5 py-1 ${
+                  selectedYears.length === 0
+                    ? 'border-navy bg-navy text-canvas font-medium'
+                    : 'border-border-subtle bg-surface text-navy-muted hover:bg-subtle'
+                }`}
+              >
+                All years
+              </button>
+              {years.map((yr) => {
+                const active = selectedYears.includes(yr);
+                return (
+                  <button
+                    key={yr}
+                    type="button"
+                    onClick={() =>
+                      setSelectedYears((prev) =>
+                        prev.includes(yr) ? prev.filter((y) => y !== yr) : [...prev, yr],
+                      )
+                    }
+                    className={`rounded-full border px-2.5 py-1 font-mono tabular-nums ${
+                      active
+                        ? 'border-teal bg-teal text-canvas font-medium'
+                        : 'border-border-subtle bg-surface text-navy-muted hover:bg-subtle'
+                    }`}
+                  >
+                    {yr}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {data.papers === 0 || data.questions.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-border-strong bg-surface p-10 text-center space-y-2">
+              <BarChart2 className="mx-auto h-8 w-8 text-border-strong" />
+              <p className="text-sm font-medium text-navy">No exam questions extracted yet</p>
+              <p className="text-xs text-slate-meta max-w-md mx-auto">
+                Upload a PDF classified as <strong>Previous-year paper</strong> in Documents using
+                numbered lines per page (e.g., <span className="font-mono">1. Derive Lagrange equations [10 marks]</span>).
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Charts row */}
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                <section className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] space-y-3">
+                  <h2 className="font-editorial text-lg font-semibold text-navy">
+                    Topic Frequency &amp; Weighted Count
+                  </h2>
+                  {freqEntries.length === 0 ? (
+                    <p className="text-xs text-slate-meta">
+                      No questions matched course graph topics in this filter.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {freqEntries.map(([topic, count]) => (
+                        <div key={topic} className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-medium text-navy truncate pr-2">{topic}</span>
+                            <span className="font-mono text-[11px] text-navy-muted tabular-nums">
+                              {count} q · w:{(filtered.weightedCounts[topic] ?? 0).toFixed(2)}
+                            </span>
+                          </div>
+                          <div className="h-2.5 w-full rounded-full bg-border-subtle overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-teal"
+                              style={{ width: `${(count / maxFreq) * 100}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] space-y-3">
+                  <h2 className="font-editorial text-lg font-semibold text-navy">
+                    Known Marks Distribution
+                  </h2>
+                  {marksEntries.length === 0 ? (
+                    <p className="text-xs text-slate-meta">
+                      No explicit integer marks were extracted for matched questions.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {marksEntries.map(([topic, marks]) => (
+                        <div key={topic} className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-medium text-navy truncate pr-2">{topic}</span>
+                            <span className="font-mono text-[11px] text-navy-muted tabular-nums">
+                              {marks} marks
+                            </span>
+                          </div>
+                          <div className="h-2.5 w-full rounded-full bg-border-subtle overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-navy"
+                              style={{ width: `${(marks / maxMarks) * 100}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
+
+              {/* Historical trend by year */}
+              {yearTrend.length > 0 && (
+                <section className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] space-y-3">
+                  <h2 className="font-editorial text-lg font-semibold text-navy">
+                    Historical Trend by Year
+                  </h2>
+                  <div className="flex items-end gap-4 h-36 pt-4 overflow-x-auto">
+                    {yearTrend.map((point) => (
+                      <div key={point.year} className="flex flex-col items-center gap-1.5 min-w-[60px]">
+                        <span className="font-mono text-[11px] text-navy tabular-nums">
+                          {point.totalQuestions}q
+                        </span>
+                        <div className="w-10 rounded-t-md bg-teal transition-all" style={{ height: `${Math.max(12, (point.totalQuestions / maxTrend) * 84)}px` }} />
+                        <span className="font-mono text-[11px] text-slate-meta">{point.year}</span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Repeated / similar groups */}
+              <section className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-editorial text-lg font-semibold text-navy">
+                    Repeated Question Groups ({repeatedGroups.length})
+                  </h2>
+                  {activeGroup !== null && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveGroup(null)}
+                      className="text-xs font-medium text-teal-dark hover:underline"
+                    >
+                      Show all groups
+                    </button>
+                  )}
+                </div>
+
+                {repeatedGroups.length === 0 ? (
+                  <p className="text-xs text-slate-meta">
+                    No repeated question clusters met the current TF-IDF similarity threshold (
+                    {thresholdRaw}).
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {repeatedGroups.map((g) => (
+                      <button
+                        key={g.group}
+                        type="button"
+                        onClick={() => setActiveGroup(activeGroup === g.group ? null : g.group)}
+                        className={`rounded-lg border px-3 py-1.5 text-xs ${
+                          activeGroup === g.group
+                            ? 'border-teal bg-teal-soft font-semibold text-teal-dark'
+                            : 'border-border-subtle bg-canvas text-navy-muted hover:bg-subtle'
+                        }`}
+                      >
+                        Group #{g.group} · {g.questions.length} similar (max sim{' '}
+                        {g.similarityMax.toFixed(2)})
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {/* Questions explorer */}
+              <section className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] space-y-3">
+                <h2 className="font-editorial text-lg font-semibold text-navy">
+                  Extracted Questions
+                </h2>
+                <div className="space-y-2 max-h-[440px] overflow-y-auto pr-1 thin-scroll">
+                  {filtered.questions
+                    .filter((q) => activeGroup === null || q.group === activeGroup)
+                    .map((q, idx) => (
+                      <article
+                        key={`${q.document_id}-${q.page}-${q.number}-${idx}`}
+                        className="rounded-xl border border-border-subtle bg-canvas/60 p-3.5 space-y-1.5 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                            <span className="font-semibold text-navy">Q{q.number}</span>
+                            <span className="text-slate-meta">
+                              doc #{q.document_id}, p.{q.page}
+                            </span>
+                            <span className="text-slate-meta">{q.year ?? 'Year unknown'}</span>
+                            <span className="text-slate-meta">
+                              {q.marks !== null ? `${q.marks} marks` : 'Marks unknown'}
+                            </span>
+                            <span className="text-slate-meta">group #{q.group}</span>
+                          </div>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              q.topic
+                                ? 'bg-teal-soft text-teal-dark border border-teal-border'
+                                : 'bg-subtle text-slate-meta'
+                            }`}
+                          >
+                            {q.topic ?? 'Unmatched'}
+                          </span>
+                        </div>
+                        <p className="text-navy leading-relaxed">{q.text}</p>
+                      </article>
+                    ))}
+                </div>
+              </section>
+            </>
+          )}
+        </>
+      ) : null}
+    </div>
+  );
+}

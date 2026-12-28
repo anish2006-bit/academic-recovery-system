@@ -6,9 +6,10 @@ import App from '../App';
 describe('App integration smoke tests', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    window.localStorage?.clear?.();
   });
 
-  it('loads a real plan from mocked API and supports missed-time replanning comparison', async () => {
+  it('loads dashboard from course API and supports baseline planner missed-time comparison', async () => {
     const user = userEvent.setup();
     let planCallCount = 0;
 
@@ -16,6 +17,12 @@ describe('App integration smoke tests', () => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/api/health')) {
         return new Response(JSON.stringify({ status: 'ok' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/courses')) {
+        return new Response(JSON.stringify([]), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -32,12 +39,6 @@ describe('App integration smoke tests', () => {
                   minutes: 15,
                   reason: 'Highest eligible estimated gain. Weight 20, initial mastery 40%.',
                 },
-                {
-                  topic: 'Newtonian Mechanics',
-                  start_minute: 15,
-                  minutes: 15,
-                  reason: 'Highest eligible estimated gain. Weight 20, initial mastery 40%.',
-                },
               ],
               unused_minutes: 5,
               deferred: ['Rigid Body Dynamics'],
@@ -47,14 +48,7 @@ describe('App integration smoke tests', () => {
         }
         return new Response(
           JSON.stringify({
-            sessions: [
-              {
-                topic: 'Newtonian Mechanics',
-                start_minute: 0,
-                minutes: 15,
-                reason: 'Highest eligible estimated gain. Weight 20, initial mastery 40%.',
-              },
-            ],
+            sessions: [],
             unused_minutes: 5,
             deferred: ['Newtonian Mechanics', 'Rigid Body Dynamics'],
           }),
@@ -68,12 +62,17 @@ describe('App integration smoke tests', () => {
 
     await waitFor(() => {
       expect(screen.getByText('API Online')).toBeInTheDocument();
+      expect(screen.getByText(/Create or Select a Course to Begin/i)).toBeInTheDocument();
+    });
+
+    // Navigate to Study Planner -> Baseline /api/plan Demo
+    await user.click(screen.getByRole('button', { name: /^Open Study Planner$/i }));
+    await user.click(screen.getByRole('button', { name: /Open Baseline \/api\/plan Demo/i }));
+
+    await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Newtonian Mechanics' })).toBeInTheDocument();
     });
 
-    expect(screen.getByText('Classical Mechanics Demo')).toBeInTheDocument();
-
-    // Open Missed Time modal and replan
     await user.click(screen.getByRole('button', { name: /Missed Time\?/i }));
     await user.click(screen.getByRole('button', { name: /Keep Old Plan & Replan/i }));
 
@@ -82,14 +81,14 @@ describe('App integration smoke tests', () => {
     });
   });
 
-  it('shows honest offline status without fabricating a plan when backend is unreachable', async () => {
+  it('shows honest offline status when backend on port 8001 is unreachable', async () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
 
     render(<App />);
 
     await waitFor(() => {
       expect(screen.getByText(/API Offline/i)).toBeInTheDocument();
-      expect(screen.getByText(/Waiting for Local Backend API/i)).toBeInTheDocument();
+      expect(screen.getByText(/Backend API is Offline/i)).toBeInTheDocument();
     });
   });
 });
