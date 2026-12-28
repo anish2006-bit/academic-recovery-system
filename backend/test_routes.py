@@ -49,3 +49,43 @@ class Routes(TestCase):
         report = post("/api/plans/1/recover", json=dict(session_id=1, status="missed"))
         self.assertEqual(report.json()["remaining"], 0)
         self.assertEqual(len(self.client.get("/api/plans/1/revisions").json()), 2)
+
+    def test_pdf_pipeline(self):
+        from io import BytesIO
+        from pypdf import PdfWriter
+        from pypdf.generic import NameObject, DecodedStreamObject, DictionaryObject
+
+        writer = PdfWriter()
+        writer.add_blank_page(width=300, height=300)
+
+        def upload():
+            buffer = BytesIO()
+            writer.write(buffer)
+            return self.client.post(
+                "/api/courses/1/documents?source=exam&kind=exam&year=2025",
+                content=buffer.getvalue(),
+                headers={"Content-Type": "application/pdf"},
+            )
+
+        self.assertEqual(upload().status_code, 422)
+        page = writer.add_blank_page(width=300, height=300)
+        font = DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Font"),
+                NameObject("/Subtype"): NameObject("/Type1"),
+                NameObject("/BaseFont"): NameObject("/Helvetica"),
+            }
+        )
+        page[NameObject("/Resources")] = DictionaryObject(
+            {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})}
+        )
+        stream = DecodedStreamObject()
+        stream.set_data(b"BT /F1 12 Tf 10 100 Td (1. Explain force [4 marks]) Tj ET")
+        page[NameObject("/Contents")] = writer._add_object(stream)
+        self.assertEqual(upload().json()["empty_pages"], [1])
+        self.assertEqual(
+            self.client.get("/api/courses/1/search?q=force").json()[0]["page"], 2
+        )
+        self.assertEqual(
+            self.client.get("/api/courses/1/pyq").json()["questions"][0]["marks"], 4
+        )

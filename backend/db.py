@@ -81,7 +81,6 @@ class Revision(Base):
     change: Mapped[dict] = mapped_column(JSON)
 
 
-@lru_cache
 def database(url: str) -> sessionmaker[Session]:
     engine = create_engine(url)
     if engine.dialect.name == "sqlite":
@@ -94,7 +93,12 @@ def database(url: str) -> sessionmaker[Session]:
     return sessionmaker(engine, expire_on_commit=False)
 
 
+configured_database = lru_cache(maxsize=4)(database)
+
+
 def session() -> Iterator[Session]:
-    factory = database(os.getenv("DATABASE_URL", "sqlite:///recovery.sqlite3"))
+    factory = configured_database(
+        os.getenv("DATABASE_URL", "sqlite:///recovery.sqlite3")
+    )
     with factory.begin() as db:
         yield db

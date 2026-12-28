@@ -1,0 +1,7 @@
+﻿SYNTHETIC SIMULATION seed=2026 cases=30 budget=180 minutes, first 15 minutes lost
+method utility violations mean_ms utilization_pct recovery_utility recovery_ms
+baseline 10.4053 0 0.3767 100.0 9.8774 0.2864
+equal 8.9344 0 1.8219 100.0 8.2369 1.5788
+priority 9.9965 0 1.167 100.0 9.4704 1.0609
+marginal 10.4053 0 1.2048 100.0 9.8774 1.0915
+dp 10.675 0 1.5426 100.0 10.1169 1.3496

@@ -32,3 +32,26 @@ class Optimizer(TestCase):
         topics[2]["requires"] = ["B"]
         w = Window(algorithm="dp", topics=topics, available_minutes=30)
         self.assertEqual([s.topic for s in allocate(w).sessions], ["B", "C"])
+
+    def test_audit(self):
+        from experiments.benchmark import audit, solve, sample, METHODS
+        from random import Random
+        from .optimization import Slot
+
+        w = sample(Random(2026))
+        for method in METHODS:
+            self.assertEqual(audit(w, solve(w, method, 15), 15)[2], 0)
+        self.assertGreater(audit(w, [Slot(topic="1", start=180, minutes=13)])[2], 0)
+
+    def test_penalty(self):
+        w = Window(
+            available_minutes=15,
+            topics=[
+                dict(name=n, weight=i, minutes=15, mastery=0)
+                for i, n in enumerate("AB", 1)
+            ],
+            penalty=5,
+        )
+        self.assertEqual(allocate(w, previous={"A": 15}).sessions[0].topic, "A")
+        w.algorithm = "dp"
+        self.assertEqual(allocate(w, previous={"A": 15}).sessions[0].topic, "A")
