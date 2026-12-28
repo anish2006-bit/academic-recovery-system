@@ -1,0 +1,12 @@
+@echo off
+cd /d "%~dp0"
+if not exist .venv\Scripts\python.exe (
+  py -3.12 -m venv .venv || python -m venv .venv || goto error
+)
+.venv\Scripts\python.exe -m pip install -r backend\requirements.txt || goto error
+.venv\Scripts\python.exe -m unittest discover -v || goto error
+.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+exit /b
+:error
+echo Setup failed. Check Python 3.12 and the messages above.
+pause
