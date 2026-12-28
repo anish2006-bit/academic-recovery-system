@@ -48,3 +48,18 @@ class Storage(TestCase):
         for _ in range(2):
             self.assertEqual(engine.query(docs, "matrix")[0].page, 2)
         self.assertEqual(encoder.encode.call_count, 3)
+
+
+class GraphTests(TestCase):
+    def test_paths(self):
+        from .graph import Node, analyze
+
+        nodes = [Node(name="C", requires=["B"]), Node(name="B", requires=["A"])]
+        self.assertEqual(analyze(nodes, set()).missing, ["A"])
+        nodes.append(Node(name="A"))
+        graph = analyze(nodes, {"B"}, ["C"])
+        self.assertEqual(graph.path, ["C"])
+        self.assertEqual(graph.closure["C"], ["A", "B"])
+        nodes[-1].requires = ["C"]
+        with self.assertRaises(ValueError):
+            analyze(nodes, set())
