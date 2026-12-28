@@ -159,7 +159,18 @@ def compile_pdf(tex: str) -> bytes:
             ) from exc
 
 
-@router.get("/revision")
+@router.get(
+    "/revision",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {
+                "application/x-tex": {"schema": {"type": "string"}},
+                "application/pdf": {"schema": {"type": "string", "format": "binary"}},
+            }
+        }
+    },
+)
 def export(
     c: Course,
     s: DB,

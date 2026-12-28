@@ -503,3 +503,48 @@ class Routes(TestCase):
         self.assertEqual(
             self.client.get(root + "/revision?topic=unknown").status_code, 422
         )
+
+    def test_calendar(self):
+        root = "/api/courses/1"
+        self.client.patch(root, json=dict(exam_at="2027-03-20T14:30:00+05:30"))
+        plan = self.client.post(
+            root + "/optimize",
+            json=dict(
+                student="s",
+                available_minutes=60,
+                break_minutes=5,
+                revision_minutes=15,
+                topics=[
+                    dict(name=n, minutes=15, weight=1, mastery=0)
+                    for n in ["A,B", "力" * 40]
+                ],
+            ),
+        ).json()
+        params = {"start_at": "2027-03-20T10:00:00+05:30"}
+        path = "/api/plans/1/calendar.ics"
+        initial = self.client.get(path, params=params)
+        self.assertEqual(initial.status_code, 200)
+        self.assertIn("DTSTART:20270320T043000Z", initial.text)
+        self.assertIn("DTSTART:20270320T090000Z", initial.text)
+        self.assertIn("Study break", initial.text)
+        self.assertIn("Revision", initial.text)
+        self.assertIn(r"A\,B", initial.text)
+        self.assertTrue(all(len(line) <= 75 for line in initial.content.split(b"\r\n")))
+        self.assertEqual(
+            self.client.get(
+                path, params={"start_at": "2027-03-20T10:00:00"}
+            ).status_code,
+            422,
+        )
+        self.client.post(
+            "/api/plans/1/recover",
+            json=dict(session_id=plan["after"][0]["id"], status="missed"),
+        )
+        updated = self.client.get(path, params=params).text
+        self.assertIn("STATUS:CANCELLED", updated)
+        self.assertIn("SEQUENCE:2", updated)
+        self.assertEqual(
+            self.client.get("/api/plans/1/agenda", params=params).json()["sequence"], 2
+        )
+        self.client.headers["Authorization"] = self.register("another")
+        self.assertEqual(self.client.get(path, params=params).status_code, 404)

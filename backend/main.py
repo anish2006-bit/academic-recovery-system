@@ -12,6 +12,7 @@ from .ai_routes import router as ai_router
 from .lectures import router as lecture_router
 from .recordings import router as recording_router
 from .revision import router as revision_router
+from .calendar_export import router as calendar_router
 
 app = FastAPI(title="Academic Recovery", version="0.1.0")
 
@@ -35,6 +36,7 @@ for protected in (
     lecture_router,
     recording_router,
     revision_router,
+    calendar_router,
 ):
     app.include_router(protected, dependencies=[Depends(require_account)])
 
