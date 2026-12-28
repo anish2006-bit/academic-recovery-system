@@ -1,0 +1,69 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, extractPdfPages, requestStudyPlan } from '../lib/api';
+
+describe('API client error handling', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('parses FastAPI 422 cyclic prerequisite errors into actionable guidance', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          detail: [{ loc: ['body'], msg: 'Value error, Cyclic prerequisites', type: 'value_error' }],
+        }),
+        { status: 422, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    await expect(
+      requestStudyPlan({
+        available_minutes: 30,
+        topics: [
+          { name: 'A', weight: 10, mastery: 0, minutes: 15, requires: ['B'] },
+          { name: 'B', weight: 10, mastery: 0, minutes: 15, requires: ['A'] },
+        ],
+      }),
+    ).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 422,
+      kind: 'validation',
+      message: 'Cyclic prerequisites',
+    });
+  });
+
+  it('sends raw application/pdf bytes to /api/pages', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify([{ page: 1, text: 'Hello syllabus' }]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    const bytes = new Uint8Array([37, 80, 68, 70]); // %PDF
+    const pages = await extractPdfPages(bytes);
+    expect(pages).toEqual([{ page: 1, text: 'Hello syllabus' }]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/pages',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'Content-Type': 'application/pdf' }),
+      }),
+    );
+  });
+
+  it('maps proxy 502 responses to offline ApiError', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('Bad Gateway', { status: 502 }));
+
+    try {
+      await requestStudyPlan({
+        available_minutes: 30,
+        topics: [{ name: 'A', weight: 10, mastery: 0, minutes: 15, requires: [] }],
+      });
+      throw new Error('Expected rejection');
+    } catch (err) {
+      expect(err).toBeInstanceOf(ApiError);
+      expect((err as ApiError).kind).toBe('offline');
+    }
+  });
+});
