@@ -1,0 +1,5 @@
+﻿The unchanged /api/plan baseline interleaves 15-minute blocks. New methods allocate one contiguous session per topic in a fixed topological order, earliest deadline among ready nodes, ties by input order. All use 15-minute multiples up to minutes, full prerequisite duration or 0.8 mastery, availability flags, end deadlines relative to window start, breaks between sessions and an end reserve for revision (up to remaining budget).
+
+Equal fills the least allocated eligible topic first. Priority ranks by weight times mastery gap. Marginal ranks by added utility. Each checks feasibility after inserting a block. DP enumerates discrete durations tracking end time and completed prerequisites, pruning to 512 best states per stage. Ordering and pruning can lose better solutions. No global guarantee.
+
+Utility is weight times mastery gap times exponential saturation with rate per minute. Completed minutes offset the gain curve without changing assessed mastery. Recovery subtracts penalty per absolute block difference from previously pending allocations. Equal and priority only veto negative net additions. Timing shifts alone are free.
