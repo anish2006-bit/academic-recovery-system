@@ -10,9 +10,24 @@ The updated server requires an HTTP bearer token for all course, student, plan a
 - A 404 can indicate another account's resource. Registration conflicts return 409, invalid requests 422, and throttled sign-in or registration 429. Local throttling is shared per client IP and process. It is unsuitable as the only protection for an Internet deployment.
 - Use the username as the default student label. Labels can differ for compatibility with historical profiles. The account owns all its courses and labels. Do not share accounts between students.
 
+## Remember Me
+
+Login and registration accept an optional boolean remember_me, off by default.
+Username case is ignored. Punctuation including a trailing period is significant.
+The password is verified without trimming or case changes.
+
+When enabled, a Secure, HttpOnly, SameSite=Strict host-only cookie under /api/auth
+holds a random single-use secret. The database stores only its digest. At startup,
+POST /api/auth/restore with X-Recovery-Restore set to 1 from the same origin.
+A null response means sign-in is required. Success replaces the previous bearer
+and rotates the cookie without extending its 14-day deadline. Another tab may
+need a refresh. Ordinary course APIs still require the in-memory bearer.
+Signing out revokes the current grant and bearer. Never save either in browser
+storage. Use the local loopback launcher or HTTPS and a private browser profile.
+
 ## Existing SQLite data
 
-Back up the database before cutover. Use the same working directory and DATABASE_URL when running server and administrative commands. New tables are created on database initialization. No older course is automatically assigned. Verify the identity of the account and ownership of each course locally. Every document, plan and profile within one course becomes accessible to that account. Do not assign a course containing mixed private student records until those records have been separated.
+Back up the database before cutover. The default SQLite path is anchored to the project root, including for the account assignment command. Use the same explicit DATABASE_URL override for both when applicable. New tables are created on database initialization. No older course is automatically assigned. Verify the identity of the account and ownership of each course locally. Every document, plan and profile within one course becomes accessible to that account. Do not assign a course containing mixed private student records until those records have been separated.
 
 Run this only as the local database administrator after verifying that course 42 belongs to student01.
 

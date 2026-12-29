@@ -15,11 +15,15 @@ DB = Annotated[Session, Depends(db.session)]
 bearer = HTTPBearer(auto_error=False)
 ITERATIONS = 600_000
 LIFETIME = 8 * 3600
+REMEMBER_SECONDS = 14 * 24 * 3600
+COOKIE = "recovery_remember"
+COOKIE_PATH = "/api/auth"
 
 
 class Credentials(BaseModel):
     username: str = Field(pattern=r"^[A-Za-z0-9_.-]{3,64}$")
     password: SecretStr
+    remember_me: bool = Field(default=False, strict=True)
 
 
 class Identity(BaseModel):
@@ -42,14 +46,93 @@ def fingerprint(token: str) -> bytes:
     return hashlib.sha256(token.encode()).digest()
 
 
-def issue(s: Session, user: db.Account, response: Response) -> Access:
+def clear_cookie(response: Response) -> None:
+    response.delete_cookie(
+        COOKIE, path=COOKIE_PATH, httponly=True, secure=True, samesite="strict"
+    )
+
+
+def consume_grant(s: Session, request: Request) -> db.RememberedSession | None:
+    # Atomic consumption prevents replay, including two concurrent restores.
+    secret = request.cookies.get(COOKIE)
+    if not secret or len(secret) != 43:
+        return None
+    grant = s.scalar(
+        delete(db.RememberedSession)
+        .where(db.RememberedSession.digest == fingerprint(secret))
+        .returning(db.RememberedSession)
+    )
+    if grant and grant.login_id is not None:
+        s.execute(
+            delete(db.Login).filter_by(id=grant.login_id, account_id=grant.account_id)
+        )
+    return grant
+
+
+def issue(
+    s: Session, user: db.Account, response: Response, remember_until: int | None
+) -> Access:
     token = secrets.token_urlsafe(32)
     now = int(time())
     s.execute(delete(db.Login).where(db.Login.expires <= now))
-    expires = now + LIFETIME
-    s.add(db.Login(account_id=user.id, digest=fingerprint(token), expires=expires))
+    s.execute(delete(db.RememberedSession).where(db.RememberedSession.expires <= now))
+    expires = min(now + LIFETIME, remember_until or now + LIFETIME)
+    login = db.Login(account_id=user.id, digest=fingerprint(token), expires=expires)
+    s.add(login)
+    if remember_until:
+        s.flush()
+        secret = secrets.token_urlsafe(32)
+        s.add(
+            db.RememberedSession(
+                account_id=user.id,
+                login_id=login.id,
+                digest=fingerprint(secret),
+                expires=remember_until,
+            )
+        )
+        response.set_cookie(
+            COOKIE,
+            secret,
+            max_age=remember_until - now,
+            path=COOKIE_PATH,
+            httponly=True,
+            secure=True,
+            samesite="strict",
+        )
     response.headers["Cache-Control"] = "no-store"
     return Access(username=user.username, access_token=token, expires_at=expires)
+
+
+def sign_in(
+    s: Session, user: db.Account, request: Request, response: Response, remember: bool
+) -> Access:
+    if COOKIE in request.cookies:
+        consume_grant(s, request)
+        clear_cookie(response)
+    return issue(
+        s, user, response, int(time()) + REMEMBER_SECONDS if remember else None
+    )
+
+
+@router.post("/restore")
+def restore(s: DB, request: Request, response: Response) -> Access | None:
+    if (
+        request.headers.get("x-recovery-restore") != "1"
+        or request.headers.get("sec-fetch-site", "same-origin") != "same-origin"
+    ):
+        raise HTTPException(403, "Same-origin restoration required")
+    response.headers["Cache-Control"] = "no-store"
+    grant = consume_grant(s, request)
+    if grant is None:
+        return None
+    if grant.expires <= int(time()):
+        clear_cookie(response)
+        return None
+    user = s.get(db.Account, grant.account_id)
+    if not user:
+        clear_cookie(response)
+        return None
+    return issue(s, user, response, grant.expires)
 
 
 # Per-process limit for the local service, keyed by client IP.
@@ -77,7 +160,10 @@ def valid_credentials(body: Credentials) -> Credentials:
 
 @router.post("/register", dependencies=[Depends(throttle)])
 def register(
-    s: DB, response: Response, body: Annotated[Credentials, Depends(valid_credentials)]
+    s: DB,
+    request: Request,
+    response: Response,
+    body: Annotated[Credentials, Depends(valid_credentials)],
 ) -> Access:
     salt = secrets.token_bytes(16)
     account = db.Account(
@@ -90,12 +176,15 @@ def register(
         raise HTTPException(409, "Username unavailable")
     s.add(account)
     s.flush()
-    return issue(s, account, response)
+    return sign_in(s, account, request, response, body.remember_me)
 
 
 @router.post("/login", dependencies=[Depends(throttle)])
 def login(
-    s: DB, response: Response, body: Annotated[Credentials, Depends(valid_credentials)]
+    s: DB,
+    request: Request,
+    response: Response,
+    body: Annotated[Credentials, Depends(valid_credentials)],
 ) -> Access:
     user = s.scalar(select(db.Account).filter_by(username=body.username))
     digest = password_hash(
@@ -105,7 +194,7 @@ def login(
     )
     if not user or not secrets.compare_digest(user.digest, digest):
         raise HTTPException(401, "Invalid credentials")
-    return issue(s, user, response)
+    return sign_in(s, user, request, response, body.remember_me)
 
 
 def require_account(
@@ -133,5 +222,14 @@ def me(user: Annotated[db.Account, Depends(require_account)]) -> Identity:
 
 
 @router.post("/logout", status_code=204)
-def logout(s: DB, user: Annotated[db.Account, Depends(require_account)]) -> None:
+def logout(
+    s: DB, response: Response, user: Annotated[db.Account, Depends(require_account)]
+) -> None:
+    s.execute(
+        delete(db.RememberedSession).filter_by(
+            login_id=s.info["login_id"], account_id=user.id
+        )
+    )
+    clear_cookie(response)
+    response.headers["Cache-Control"] = "no-store"
     s.execute(delete(db.Login).filter_by(id=s.info["login_id"], account_id=user.id))

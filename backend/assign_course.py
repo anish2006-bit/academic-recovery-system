@@ -1,6 +1,6 @@
 ﻿"""Local administrator command to assign an unowned legacy course."""
 
-import argparse, os
+import argparse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from . import db
@@ -21,6 +21,6 @@ if __name__ == "__main__":
     parser.add_argument("course_id", type=int)
     parser.add_argument("username")
     args = parser.parse_args()
-    factory = db.database(os.getenv("DATABASE_URL", "sqlite:///recovery.sqlite3"))
+    factory = db.database(db.database_url())
     with factory.begin() as session:
         assign(session, args.course_id, args.username)

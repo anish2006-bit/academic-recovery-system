@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 from collections.abc import Iterator
 from functools import lru_cache
 from sqlalchemy import JSON, ForeignKey, UniqueConstraint, create_engine, event
@@ -103,10 +104,13 @@ def database(url: str) -> sessionmaker[Session]:
 configured_database = lru_cache(maxsize=4)(database)
 
 
+def database_url() -> str:
+    default = Path(__file__).resolve().parents[1] / "recovery.sqlite3"
+    return os.getenv("DATABASE_URL") or "sqlite:///" + default.as_posix()
+
+
 def session() -> Iterator[Session]:
-    factory = configured_database(
-        os.getenv("DATABASE_URL", "sqlite:///recovery.sqlite3")
-    )
+    factory = configured_database(database_url())
     with factory.begin() as db:
         yield db
 
@@ -155,3 +159,15 @@ class Ownership(CourseItem, Base):
     __tablename__ = "course_owners"
     __table_args__ = (UniqueConstraint("course_id"),)
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+
+
+class RememberedSession(Base):
+    """One rotating browser grant, separate from ordinary API bearer credentials."""
+
+    __tablename__ = "remembered_sessions"
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+    login_id: Mapped[int | None] = mapped_column(
+        ForeignKey("logins.id", ondelete="SET NULL"), unique=True
+    )
+    digest: Mapped[bytes] = mapped_column(unique=True)
+    expires: Mapped[int]
