@@ -1,0 +1,98 @@
+{
+  "name": "Academic Recovery - Daily progress",
+  "active": false,
+  "nodes": [
+    {
+      "id": "daily-0",
+      "name": "Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 21 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "daily-1",
+      "name": "Read agenda",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "url": "http://127.0.0.1:8000/api/plans/1/agenda",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "start_at",
+              "value": "2027-01-01T09:00:00+05:30"
+            }
+          ]
+        },
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "daily-2",
+      "name": "Local report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const {events} = $input.first().json;\nconst day = $now.startOf('day');\nconst today = events.filter(e => e.kind === 'study' && e.status !== 'superseded' && Date.parse(e.start) >= day.toMillis() && Date.parse(e.start) < day.plus({days:1}).toMillis());\nconst count = status => today.filter(e => e.status === status).length;\nreturn [{json:{date:day.toISODate(), message:count('completed') + ' completed, ' + count('missed') + ' missed, ' + count('pending') + ' pending'}}];"
+      }
+    }
+  ],
+  "connections": {
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Read agenda",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read agenda": {
+      "main": [
+        [
+          {
+            "node": "Local report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  }
+}

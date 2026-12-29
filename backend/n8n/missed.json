@@ -1,0 +1,98 @@
+{
+  "name": "Academic Recovery - Missed sessions",
+  "active": false,
+  "nodes": [
+    {
+      "id": "missed-0",
+      "name": "Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/5 * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "missed-1",
+      "name": "Read agenda",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "url": "http://127.0.0.1:8000/api/plans/1/agenda",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "start_at",
+              "value": "2027-01-01T09:00:00+05:30"
+            }
+          ]
+        },
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "missed-2",
+      "name": "Local report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const {events} = $input.first().json;\nfunction inWindow(time, leadMinutes) {\n  const age = $now.toMillis() - Date.parse(time) + leadMinutes * 60000;\n  return age >= 0 && age < 300000;\n}\nreturn events.filter(e => e.kind === 'study' && ['pending','missed'].includes(e.status) && inWindow(e.end, 0)).map(e => ({json: {uid:e.uid, message:(e.status === 'missed' ? 'Missed: ' : 'Check completion: ') + e.title, end:e.end}}));"
+      }
+    }
+  ],
+  "connections": {
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Read agenda",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read agenda": {
+      "main": [
+        [
+          {
+            "node": "Local report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  }
+}
