@@ -1,4 +1,5 @@
 import {
+  AgendaResponse,
   AiAnswer,
   AiAskRequest,
   AiAvailability,
@@ -35,16 +36,26 @@ import {
   PlanChangeResponse,
   PlanRequest,
   PlanResponse,
+  PublicTutorRequest,
+  PublicTutorResult,
   PyqHistoryResponse,
   PyqPattern,
   RecoveryReport,
+  RevisionFormat,
+  RevisionMode,
   SavedPlan,
   SearchHit,
   StoredDiagnosticQuestion,
   StoredPage,
   TopicPatch,
   TopicRequest,
+  YouTubeLectureRequest,
 } from '../types/api';
+import {
+  BinaryDownload,
+  extractFilenameFromDisposition,
+  sanitizeFilenameSegment,
+} from './downloads';
 
 export class ApiError extends Error {
   status: number | null;
@@ -183,13 +194,17 @@ async function parseErrorResponse(
 
   if (response.status === 429) {
     const retryAfter = response.headers.get('retry-after');
+    const detail =
+      body && typeof body === 'object' && 'detail' in body && typeof (body as { detail: unknown }).detail === 'string'
+        ? (body as { detail: string }).detail
+        : 'Rate limit or concurrency limit reached.';
     return new ApiError({
-      message: 'Too many authentication attempts.',
+      message: detail,
       status: 429,
       kind: 'rate_limited',
       actionHint: retryAfter
         ? `Wait ${retryAfter} seconds before trying again.`
-        : 'Wait a minute before trying again.',
+        : 'Wait briefly and retry once the current request finishes.',
       rawBody: body,
     });
   }
@@ -226,12 +241,19 @@ async function parseErrorResponse(
       body && typeof body === 'object' && 'detail' in body && typeof (body as { detail: unknown }).detail === 'string'
         ? (body as { detail: string }).detail
         : 'Service temporarily unavailable.';
+    const lower = detail.toLowerCase();
+    const actionHint = lower.includes('tectonic') || lower.includes('pdf')
+      ? 'PDF export requires ENABLE_LOCAL_PDF=1 and cached Tectonic on the backend. Download the .tex source instead.'
+      : lower.includes('whisper') || lower.includes('speech') || lower.includes('transcrib')
+        ? 'Recording transcription requires optional requirements-speech.txt and a local WHISPER_MODEL_DIR CTranslate2 model.'
+        : lower.includes('youtube') || lower.includes('caption')
+          ? 'YouTube caption import requires backend YOUTUBE_CAPTION_TOKEN and YOUTUBE_ACCOUNT_ID. Upload a manual transcript instead.'
+          : 'Retry with BM25 keyword search (rerank disabled) or configure the missing local dependency on the backend.';
     return new ApiError({
       message: detail,
       status: 503,
       kind: 'unavailable',
-      actionHint:
-        'Retry with BM25 keyword search (rerank disabled) or configure the missing local model directory before starting the backend.',
+      actionHint,
       rawBody: body ?? textFallback,
     });
   }
@@ -269,12 +291,15 @@ async function parseErrorResponse(
     const detail =
       body && typeof body === 'object' && 'detail' in body && typeof (body as { detail: unknown }).detail === 'string'
         ? (body as { detail: string }).detail
-        : 'Maximum PDF size is 10 MB.';
+        : 'Uploaded payload exceeds the maximum allowed size.';
+    const isMedia = detail.toLowerCase().includes('100') || detail.toLowerCase().includes('hour') || detail.toLowerCase().includes('recording') || detail.toLowerCase().includes('duration');
     return new ApiError({
       message: detail,
       status: 413,
       kind: 'payload',
-      actionHint: 'Select a smaller PDF (10 MB or less) or split the document locally.',
+      actionHint: isMedia
+        ? 'Recordings are limited to 100 MiB and 3 hours. Trim or compress the file locally before retrying.'
+        : 'Select a smaller PDF (10 MB or less) or split the document locally.',
       rawBody: body,
     });
   }
@@ -927,4 +952,169 @@ export async function runCourseWorkflow(
     body: JSON.stringify(action),
     signal,
   });
+}
+
+// --- Public-only Gemini Tutor, Lectures, Revision Exports & Calendar ---
+
+export async function runPublicTutor(
+  request: PublicTutorRequest,
+  signal?: AbortSignal,
+): Promise<PublicTutorResult> {
+  return fetchJson<PublicTutorResult>('/api/ai/public-tutor', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+    signal,
+  });
+}
+
+export async function uploadLectureTranscript(
+  courseId: number,
+  text: string,
+  options: { source: string; url?: string | null },
+  signal?: AbortSignal,
+): Promise<DocumentView> {
+  const params = new URLSearchParams({ source: options.source });
+  if (options.url?.trim()) params.set('url', options.url.trim());
+  return fetchJson<DocumentView>(`/api/courses/${courseId}/lectures/transcript?${params.toString()}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    body: text,
+    signal,
+  });
+}
+
+export async function importYouTubeLecture(
+  courseId: number,
+  payload: YouTubeLectureRequest,
+  signal?: AbortSignal,
+): Promise<DocumentView> {
+  return fetchJson<DocumentView>(`/api/courses/${courseId}/lectures/youtube`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+export async function uploadLectureRecording(
+  courseId: number,
+  fileBytes: ArrayBuffer | Uint8Array,
+  source: string,
+  signal?: AbortSignal,
+): Promise<DocumentView> {
+  const params = new URLSearchParams({ source });
+  const bodyBytes =
+    fileBytes instanceof Uint8Array ? fileBytes.slice().buffer : fileBytes.slice(0);
+  return fetchJson<DocumentView>(`/api/courses/${courseId}/lectures/recording?${params.toString()}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: bodyBytes,
+    signal,
+  });
+}
+
+export async function recommendLectures(
+  courseId: number,
+  topic: string,
+  k = 5,
+  signal?: AbortSignal,
+): Promise<SearchHit[]> {
+  const params = new URLSearchParams({
+    topic: topic.trim(),
+    k: String(Math.min(20, Math.max(1, Math.round(k)))),
+  });
+  return fetchJson<SearchHit[]>(`/api/courses/${courseId}/lectures/recommend?${params.toString()}`, {
+    method: 'GET',
+    signal,
+  });
+}
+
+async function fetchBinaryDownload(
+  url: string,
+  accept: string,
+  fallbackFilename: string,
+  signal?: AbortSignal,
+): Promise<BinaryDownload> {
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: buildAuthHeaders(true, { Accept: accept }),
+      signal,
+    });
+    if (!response.ok) {
+      const err = await parseErrorResponse(response);
+      if (response.status === 401 && unauthorizedHandler) {
+        unauthorizedHandler();
+      }
+      throw err;
+    }
+    const blob = await response.blob();
+    const filename = extractFilenameFromDisposition(
+      response.headers.get('content-disposition'),
+      fallbackFilename,
+    );
+    return {
+      blob,
+      filename,
+      contentType: response.headers.get('content-type') || accept,
+    };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+    throw toOfflineError(err);
+  }
+}
+
+export async function downloadRevisionExport(
+  courseId: number,
+  options: {
+    topic: string;
+    mode: RevisionMode;
+    format: RevisionFormat;
+    generate?: boolean;
+  },
+  signal?: AbortSignal,
+): Promise<BinaryDownload> {
+  const params = new URLSearchParams({
+    topic: options.topic.trim(),
+    mode: options.mode,
+    format: options.format,
+    generate: options.generate ? 'true' : 'false',
+  });
+  const accept = options.format === 'pdf' ? 'application/pdf' : 'application/x-tex';
+  const fallback = `${sanitizeFilenameSegment(options.topic, 'revision')}-${options.mode}.${options.format}`;
+  return fetchBinaryDownload(
+    `/api/courses/${courseId}/revision?${params.toString()}`,
+    accept,
+    fallback,
+    signal,
+  );
+}
+
+export async function fetchPlanAgenda(
+  planId: number,
+  startAtIso: string,
+  signal?: AbortSignal,
+): Promise<AgendaResponse> {
+  const params = new URLSearchParams({ start_at: startAtIso });
+  return fetchJson<AgendaResponse>(`/api/plans/${planId}/agenda?${params.toString()}`, {
+    method: 'GET',
+    signal,
+  });
+}
+
+export async function downloadPlanCalendarIcs(
+  planId: number,
+  startAtIso: string,
+  signal?: AbortSignal,
+): Promise<BinaryDownload> {
+  const params = new URLSearchParams({ start_at: startAtIso });
+  return fetchBinaryDownload(
+    `/api/plans/${planId}/calendar.ics?${params.toString()}`,
+    'text/calendar',
+    `study-plan-${planId}.ics`,
+    signal,
+  );
 }

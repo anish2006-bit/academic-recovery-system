@@ -96,6 +96,7 @@ export interface DocumentView {
   empty_pages: number[];
   chunks: number;
   duplicate?: boolean;
+  transcript?: boolean;
 }
 
 export interface DocumentPatch {
@@ -121,6 +122,10 @@ export interface SearchHit {
   start: number;
   text: string;
   score: number;
+  transcript?: boolean;
+  start_seconds?: number | null;
+  end_seconds?: number | null;
+  video_id?: string | null;
 }
 
 // --- Knowledge Graph ---
@@ -468,6 +473,45 @@ export interface AiWorkflowOutcome {
   estimate?: MasteryEstimate | null;
   teaching?: AiTeaching | null;
   change?: PlanChangeResponse | null;
+}
+
+// --- Public-only Gemini Tutor, Lectures, Revision & Calendar ---
+
+export interface PublicTutorRequest {
+  question: string;
+  public_passage: string;
+  task?: AiTutorTask;
+  consent_public_gemini: boolean;
+}
+
+export interface PublicTutorResult {
+  status: string;
+  items?: AiAnswerItem[];
+  excerpt: string;
+  tokens?: number | null;
+}
+
+export interface YouTubeLectureRequest {
+  url: string;
+  source: string;
+  language?: string;
+}
+
+export type RevisionMode = 'notes' | 'formulas' | 'examples';
+export type RevisionFormat = 'tex' | 'pdf';
+
+export interface AgendaEvent {
+  uid: string;
+  title: string;
+  kind: string;
+  status: string;
+  start: string;
+  end: string;
+}
+
+export interface AgendaResponse {
+  sequence: number;
+  events: AgendaEvent[];
 }
 
 // --- UI editable types ---
