@@ -1,5 +1,6 @@
 from fastapi import FastAPI, Request as HTTPRequest
 from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 from .planner import Plan, Request, schedule
@@ -54,14 +55,15 @@ async def conflict(request: HTTPRequest, exc: Exception) -> JSONResponse:
     )
 
 
-from fastapi.exceptions import RequestValidationError
-from fastapi.exception_handlers import request_validation_exception_handler
-
-
 @app.exception_handler(RequestValidationError)
 async def invalid_request(request: HTTPRequest, exc: RequestValidationError):
     if request.url.path.startswith("/api/auth/"):
         return JSONResponse(
             {"detail": "Invalid authentication request"}, status_code=422
         )
-    return await request_validation_exception_handler(request, exc)
+    # Raw inputs can contain entire transcripts, secrets or non-UTF8 upload bytes.
+    errors = [
+        {key: error[key] for key in ("type", "loc", "msg")}
+        for error in exc.errors()
+    ]
+    return JSONResponse({"detail": errors}, status_code=422)

@@ -65,7 +65,14 @@ class Providers(TestCase):
         with patch.dict(
             "os.environ", {"ALLOW_CLOUD": "1", "GEMINI_API_KEY": "fixture"}, clear=True
         ):
-            provider = Remote("gemini", "demo")
+            provider = Remote("gemini", "gemini-3.1-flash-lite")
+            with self.assertRaises(Failure):
+                provider.generate("", "public", private=False)
+            import os
+
+            os.environ["GEMINI_FREE_TIER_CONFIRMED"] = "1"
+            with self.assertRaises(Failure):
+                Remote("gemini", "demo").generate("", "public", private=False)
             self.assertEqual(provider.generate("", "public", private=False).tokens, 12)
             with self.assertRaises(Failure):
                 provider.generate("", "private")

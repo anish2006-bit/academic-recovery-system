@@ -84,6 +84,8 @@ class Remote:
             if (
                 private
                 or os.getenv("ALLOW_CLOUD") != "1"
+                or os.getenv("GEMINI_FREE_TIER_CONFIRMED") != "1"
+                or self.model != "gemini-3.1-flash-lite"
                 or not os.getenv("GEMINI_API_KEY")
             ):
                 raise Failure("unavailable")

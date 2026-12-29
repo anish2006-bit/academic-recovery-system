@@ -558,6 +558,15 @@ class Routes(TestCase):
         with patch("backend.providers.Remote.generate") as remote:
             self.assertEqual(self.client.post(public, json=prompt).json()["status"], "offline")
             self.assertEqual(self.client.post(public, json={**prompt, "course_id": 1}).status_code, 422)
+            invalid = self.client.post(public, json={**prompt, "unexpected": "sensitive input"})
+            self.assertEqual(invalid.status_code, 422)
+            self.assertNotIn("sensitive input", invalid.text)
+            binary = self.client.post(
+                root + "/lectures/transcript?source=test",
+                content=bytes([255]),
+                headers={"Content-Type": "text/plain"},
+            )
+            self.assertEqual(binary.status_code, 422)
             self.client.headers["Authorization"] = self.register("outsider")
             for path in ["/lectures/recommend?topic=force", "/revision?topic=force"]:
                 self.assertEqual(self.client.get(root + path).status_code, 404)
