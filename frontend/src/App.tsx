@@ -947,7 +947,7 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'guide' && <AlgorithmInfoView />}
+            {activeTab === 'guide' && <AlgorithmInfoView aiStatus={aiStatus} />}
           </>
         )}
       </main>

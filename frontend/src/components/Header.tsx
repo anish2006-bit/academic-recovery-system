@@ -131,7 +131,7 @@ export function Header({
               healthStatus === 'online'
                 ? 'FastAPI backend is reachable at /api/health. Click to re-check.'
                 : healthStatus === 'offline'
-                  ? 'Backend API is offline on port 8001. Click to retry.'
+                  ? 'Backend API is offline on port 8002. Click to retry.'
                   : 'Checking backend API status...'
             }
             className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
