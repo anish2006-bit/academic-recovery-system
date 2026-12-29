@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Literal, Protocol
 from pydantic import BaseModel, Field
 from .db import Document
+from .quality import passages
 from .documents import Kind
 from .retrieval import Encoder, Hit, Search
 from .planner import Name
@@ -75,7 +76,7 @@ class Engine:
         hits = [
             Hit(document_id=d.id, source=d.source, score=0, **row)
             for d in docs
-            for row in d.chunks
+            for row in passages(d)
         ]
         ranks = []
         if q.mode != "dense":

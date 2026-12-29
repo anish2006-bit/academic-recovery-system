@@ -3,7 +3,9 @@ from pathlib import Path
 from fastapi import HTTPException
 
 
-def recognize(pdf: Path, pages: list[int]) -> dict[int, str | None]:
+def recognize(
+    pdf: Path, pages: list[int], *, long_edge: int = 2400
+) -> dict[int, str | None]:
     if not pages:
         return {}
     if os.name != "nt":
@@ -20,6 +22,8 @@ def recognize(pdf: Path, pages: list[int]) -> dict[int, str | None]:
         str(Path(__file__).with_name("windows_ocr.ps1")),
         "-PdfPath",
         str(pdf),
+        "-LongEdge",
+        str(long_edge),
         "-Pages",
         ",".join(map(str, pages)),
     ]

@@ -171,3 +171,16 @@ class RememberedSession(Base):
     )
     digest: Mapped[bytes] = mapped_column(unique=True)
     expires: Mapped[int]
+
+
+class PageRepair(Base):
+    """Optional local replacement, distinct from the original extraction."""
+
+    __tablename__ = "page_repairs"
+    __table_args__ = (UniqueConstraint("document_id", "page"),)
+    document_id: Mapped[int] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    page: Mapped[int]
+    text: Mapped[str]
+    method: Mapped[str]

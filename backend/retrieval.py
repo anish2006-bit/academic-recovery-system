@@ -5,6 +5,7 @@ from typing import Protocol
 import re
 from pydantic import BaseModel
 from .db import Document
+from .quality import passages
 
 
 def tokens(text: str) -> list[str]:
@@ -46,7 +47,7 @@ class Search:
         rows = [
             dict(document_id=d.id, source=d.source, **chunk)
             for d in docs
-            for chunk in d.chunks
+            for chunk in passages(d)
         ]
         if not rows or k < 1:
             return []

@@ -1,4 +1,4 @@
-from . import semantic, comparison
+from . import semantic, comparison, reprocess
 from typing import Annotated, Literal
 from pydantic import AwareDatetime, Field
 from sqlalchemy import delete
@@ -159,9 +159,10 @@ def upload(
 
 
 def resources(s: Session, c: int) -> list[db.Document]:
-    return list(
+    docs = list(
         s.scalars(select(db.Document).filter_by(course_id=c).order_by(db.Document.id))
     )
+    return reprocess.effective(s, docs)
 
 
 @router.get(root + "/documents")
@@ -513,7 +514,8 @@ def remove_document(doc: Stored, s: DB) -> None:
 
 
 @router.get(document_path + "/pages")
-def stored_pages(doc: Stored) -> list[StoredPage]:
+def stored_pages(doc: Stored, s: DB) -> list[StoredPage]:
+    doc = reprocess.effective(s, [doc])[0]
     pages = [
         StoredPage(page=i, text=text, chunks=[]) for i, text in enumerate(doc.pages, 1)
     ]

@@ -1,4 +1,4 @@
-﻿param([string]$Pages, [string]$PdfPath)
+﻿param([string]$Pages, [string]$PdfPath, [ValidateRange(1200, 3200)][int]$LongEdge=2400)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Data.Pdf.PdfDocument,Windows.Data.Pdf,ContentType=WindowsRuntime]
@@ -23,7 +23,7 @@ foreach ($number in $Pages.Split(',')) {
         $page = $pdf.GetPage([int]$number - 1)
         $render = [Windows.Storage.Streams.InMemoryRandomAccessStream]::new()
         $options = [Windows.Data.Pdf.PdfPageRenderOptions]::new()
-        $scale = 2400 / [Math]::Max($page.Size.Width, $page.Size.Height)
+        $scale = $LongEdge / [Math]::Max($page.Size.Width, $page.Size.Height)
         $options.DestinationWidth = [Math]::Max(1,[int]($page.Size.Width * $scale))
         $options.DestinationHeight = [Math]::Max(1,[int]($page.Size.Height * $scale))
         $action = $taskMethods | Where-Object { $_.GetParameters()[0].ParameterType.Name -eq "IAsyncAction" } | Select-Object -First 1
