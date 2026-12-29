@@ -9,7 +9,7 @@ Academic Recovery is a local-first study planning and academic support applicati
 - `experiments/`: reproducible synthetic benchmarks and result artifacts.
 - `docs/`: architecture, installation, algorithm, evaluation, and API documentation.
 - `openapi.json`: generated API contract for the current backend.
-- `recovery.sqlite3`: local SQLite database used by the default configuration.
+- `recovery.sqlite3`: local SQLite database created at runtime and excluded from Git.
 
 ## Current status
 
@@ -17,7 +17,7 @@ Academic Recovery is a local-first study planning and academic support applicati
 |---|---|
 | Stateless study planner | Completed |
 | Windows PDF text extraction | Completed |
-| Optional Windows OCR | Implemented; limited equation accuracy |
+| Optional Windows OCR | Optional on Windows. Check equations visually |
 | Account registration and bearer login | Completed for the local application |
 | Course, document, graph, plan, and mastery persistence | Completed |
 | Equal, priority, marginal, and DP allocation | Completed; experimental |
@@ -27,41 +27,55 @@ Academic Recovery is a local-first study planning and academic support applicati
 | BM25 and optional local dense/hybrid retrieval | Completed or optional |
 | Multiple-choice diagnostics | Completed |
 | Lecture transcripts and YouTube transcript ingestion | Implemented; live caption access requires authorization |
-| Local n8n reminder workflows | Implemented; inactive templates |
-| Public AI tutoring | Implemented as opt-in integration |
+| Audio and video transcription | Optional Faster-Whisper with preinstalled local weights |
+| Revision notes and formula sheets | TeX downloads. PDF requires enabled offline Tectonic and cached assets |
+| Calendar | ICS snapshots and versioned agendas. Re-export after recovery |
+| Local n8n reminder workflows | Inactive local report templates. Notifications require a delivery node |
+| Public AI tutoring | Gemini for manually supplied public exercises with per-request consent |
 | Private local Ollama or local retrieval generation | Optional and environment-dependent |
-| Equation-to-LaTeX recognition | Planned; not verified |
-| Free-response grading and outcome calibration | Partially implemented / planned |
+| Equation-to-LaTeX recognition | Unavailable |
+| Free-response grading and outcome calibration | No validated automatic free-response grading or outcome calibration |
 | Production identity, MFA, and administrative roles | Planned |
 
-The project is an academic prototype. Synthetic benchmark results measure
-allocation behavior, not real learning outcomes.
+## Measured results
+
+The [scheduler simulation](experiments/results/study.json) ran equal, priority
+and marginal allocation on the same 320 synthetic scenarios. The 960 initial
+schedules had zero recorded constraint violations. This measures feasibility.
+It does not establish global optimality or improved student outcomes.
+
+In the [12-query retrieval sample](experiments/results/retrieval.json),
+Recall@3 was 0.750 for BM25, 1.000 for dense MiniLM and 0.833 for hybrid.
+[Windows OCR](experiments/results/ocr_academic.json) matched three of six
+synthetic strings exactly. All three mathematical samples contained errors.
 
 ## Quick start on Windows
 
-Python 3.12 is the documented baseline.
+For a new checkout follow [installation](docs/installation.md) first.
+With the advanced environment (tested on Python 3.13.5) and frontend
+dependencies installed, run from the repository root in PowerShell.
 
 ```powershell
-Set-Location C:\path\to\recovery-dev
-.\start.cmd
+.\start-advanced.cmd --check
+.\start-advanced.cmd
 ```
 
-`start.cmd` creates `.venv`, installs `backend/requirements.txt`, runs the test
-suite, and starts the API at `http://127.0.0.1:8000`. Interactive API
-documentation is available at `http://127.0.0.1:8000/docs`.
+Open http://127.0.0.1:5173. Vite proxies API requests to 127.0.0.1:8002.
+The launcher reuses compatible running services. It does not reinstall
+dependencies or reload settings in an existing process. The separate
+`start.cmd` bootstraps the baseline API on port 8000 for backend-only work.
 
-The frontend is developed independently. The current frontend Vite configuration
-expects the advanced backend on `127.0.0.1:8002`. Before starting it:
+## Public Gemini exercises
 
-```powershell
-.\.venv\advanced\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8002
-cd frontend
-npm.cmd install
-npm.cmd run dev
-```
+Cloud generation defaults to off. Keep the key exclusively in the backend.
+For a confirmed free-tier project with billing disabled, follow
+[provider setup](backend/PROVIDER_SETUP.md) and restart the API on port 8002.
+Existing process variables take precedence over `backend/.env`. Missing
+provider, model, key or either opt-in flag can produce `unavailable`.
 
-The frontend is normally available at `http://127.0.0.1:5173`. Full setup and
-optional environments are described in [docs/installation.md](docs/installation.md).
+Only the public exercise form can send the entered question and passage
+to Gemini after consent. Never enter private material there. Course tutoring
+uses local evidence and cannot fall back to Gemini.
 
 ## API overview
 
@@ -69,8 +83,9 @@ optional environments are described in [docs/installation.md](docs/installation.
 - `POST /api/pages`: stateless PDF text extraction.
 - `/api/auth/*`: registration, login, identity, and logout.
 - `/api/courses/*`: course ownership, documents, graphs, diagnostics, mastery,
-  planning, recovery, lectures, and exports.
-- `/api/ai/*`: solver and optional model-assisted features.
+  planning, lectures and revision exports.
+- `/api/plans/*` covers recovery, revisions, agendas and ICS downloads.
+- `/api/ai/*`: public exercises, provider status and mathematical solving.
 
 The generated contract is in [openapi.json](openapi.json). Usage examples and
 authentication requirements are in [docs/api-guide.md](docs/api-guide.md).
