@@ -548,3 +548,25 @@ class Routes(TestCase):
         )
         self.client.headers["Authorization"] = self.register("another")
         self.assertEqual(self.client.get(path, params=params).status_code, 404)
+
+    def test_private_exports_and_public_consent(self):
+        from unittest.mock import patch
+
+        root = "/api/courses/1"
+        public = "/api/ai/public-tutor"
+        prompt = dict(question="Explain gravity", public_passage="Gravity attracts masses.")
+        with patch("backend.providers.Remote.generate") as remote:
+            self.assertEqual(self.client.post(public, json=prompt).json()["status"], "offline")
+            self.assertEqual(self.client.post(public, json={**prompt, "course_id": 1}).status_code, 422)
+            self.client.headers["Authorization"] = self.register("outsider")
+            for path in ["/lectures/recommend?topic=force", "/revision?topic=force"]:
+                self.assertEqual(self.client.get(root + path).status_code, 404)
+            response = self.client.post(
+                root + "/lectures/transcript?source=test",
+                content="Gravity attracts masses.",
+                headers={"Content-Type": "text/plain"},
+            )
+            self.assertEqual(response.status_code, 404)
+            del self.client.headers["Authorization"]
+            self.assertEqual(self.client.post(public, json=prompt).status_code, 401)
+            remote.assert_not_called()
