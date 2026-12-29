@@ -25,3 +25,31 @@ Root openapi.json generated from backend.main.app matches backend/openapi.genera
 ## Remaining live checks
 
 Keep backend/.env ignored. No new downloads or external calls were needed. Provider tests used simulations for Gemini, YouTube downloads and speech. Live authorized captions require an account-bound token. Faster-Whisper requires optional dependencies and local model weights (potentially several GB). PDF compilation needs offline Tectonic assets. Live n8n import and scheduling require a local instance and credential. Formula recognition remains unreliable. Review equations against original pages.
+
+## Release QA on Windows
+
+Double-click start-advanced.cmd or run .\start-advanced.cmd --check from
+PowerShell for preflight alone. The launcher uses the existing advanced
+interpreter and local Vite install. It verifies service identity before reuse
+on loopback ports 8002 (API) and 5173 (UI). It will not replace stale servers.
+Restart older instances manually when ready to pick up changes. Ctrl+C ends
+services started in the launcher console. Existing servers remain independent.
+Set the local n8n agenda URL to port 8002 when using this launcher.
+
+For a future environment rebuild, use CPython 3.13.5 on Windows x64 with
+-r backend/requirements-advanced.txt -c backend/constraints-advanced-win.txt
+as pip install arguments. Constraints capture versions, without wheel hashes.
+The existing environment passed pip check. No clean installation was attempted.
+Optional speech, PDF compilation and additional ML models remain separate.
+
+The advanced suite passed 64 tests in 54.523 seconds. The preflight recognized
+both running services. A separate Uvicorn smoke test used a free loopback port
+and in-memory database. Vite cold startup was simulated to preserve the active
+frontend workspace. Read-only SQLite integrity and foreign-key checks passed.
+The OpenAPI contract still matches backend.main.
+
+Simulation check: two calls to experiments.study.scenarios() yielded identical
+320-case sequences (seed 9327). Applying experiments.study.audit to equal,
+priority and marginal schedules gave zero violations across 960 initial plans.
+This checks feasibility, not global optimality or learning outcomes.
+Time-limited CP results and execution times can vary across machines.
