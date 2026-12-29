@@ -31,6 +31,7 @@ import {
   PlanChangeResponse,
 } from '../types/api';
 import { ErrorAlert } from './ErrorAlert';
+import { StudyCalendarPanel } from './StudyCalendarPanel';
 
 interface CoursePlannerViewProps {
   course: CourseView | null;
@@ -627,6 +628,13 @@ export function CoursePlannerView({
                   </div>
                 )}
               </section>
+
+              {/* Study Calendar & ICS Export */}
+              <StudyCalendarPanel
+                planId={activePlan.plan_id}
+                course={course}
+                revisionCount={revisions.length}
+              />
 
               {/* Revision History Comparison */}
               <section className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] space-y-3">
