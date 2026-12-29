@@ -9,6 +9,7 @@ import '@fontsource/source-serif-4/600.css';
 import '@fontsource/source-serif-4/700.css';
 import '@fontsource/jetbrains-mono/400.css';
 import '@fontsource/jetbrains-mono/500.css';
+import 'katex/dist/katex.min.css';
 import './index.css';
 import App from './App';
 

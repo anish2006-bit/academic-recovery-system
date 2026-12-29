@@ -3,6 +3,7 @@ import {
   ChevronRight,
   Eye,
   EyeOff,
+  Globe,
   Loader2,
   MessageSquare,
   RefreshCw,
@@ -32,6 +33,8 @@ import {
   SearchMode,
 } from '../types/api';
 import { ErrorAlert } from './ErrorAlert';
+import { MathText } from './MathText';
+import { PublicTutorPanel, TASK_CATEGORY_META } from './PublicTutorPanel';
 
 interface AiTutorViewProps {
   course: CourseView | null;
@@ -132,7 +135,9 @@ function FlashcardDeck({ answer }: { answer: AiAnswer }) {
         <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-meta">
           Prompt
         </span>
-        <p className="text-sm font-medium text-navy whitespace-pre-wrap">{card.content}</p>
+        <p className="text-sm font-medium text-navy whitespace-pre-wrap">
+          <MathText text={card.content} />
+        </p>
       </div>
 
       {card.answer && (
@@ -147,7 +152,7 @@ function FlashcardDeck({ answer }: { answer: AiAnswer }) {
           </button>
           {showBack && (
             <div className="rounded-xl border border-emerald-border bg-emerald-soft/60 p-4 text-xs text-navy whitespace-pre-wrap">
-              {card.answer}
+              <MathText text={card.answer} />
             </div>
           )}
         </div>
@@ -223,7 +228,7 @@ function AnswerCard({
                 className="rounded-lg border border-border-subtle bg-surface p-3 space-y-2"
               >
                 <p className="text-xs leading-relaxed text-navy whitespace-pre-wrap">
-                  {item.content}
+                  <MathText text={item.content} />
                 </p>
                 {item.answer && (
                   <div>
@@ -236,9 +241,9 @@ function AnswerCard({
                       {isOpen ? 'Hide answer' : 'Reveal answer'}
                     </button>
                     {isOpen && (
-                      <p className="mt-1.5 rounded bg-canvas p-2 text-xs text-navy whitespace-pre-wrap border border-border-subtle">
-                        {item.answer}
-                      </p>
+                      <div className="mt-1.5 rounded bg-canvas p-2 text-xs text-navy whitespace-pre-wrap border border-border-subtle">
+                        <MathText text={item.answer} />
+                      </div>
                     )}
                   </div>
                 )}
@@ -290,7 +295,7 @@ export function AiTutorView({
   aiStatus,
   onRefreshAiStatus,
 }: AiTutorViewProps) {
-  const [subTab, setSubTab] = useState<'ask' | 'tutor' | 'workflow'>('ask');
+  const [subTab, setSubTab] = useState<'ask' | 'tutor' | 'workflow' | 'public'>('ask');
   const [searchMode, setSearchMode] = useState<SearchMode>(
     aiStatus?.dense ? 'hybrid' : 'bm25',
   );
@@ -469,14 +474,22 @@ export function AiTutorView({
 
       {error && <ErrorAlert error={error} onDismiss={() => setError(null)} />}
 
-      {!course ? (
-        <div className="rounded-2xl border border-dashed border-border-strong bg-surface p-10 text-center text-sm text-navy-muted">
-          Create or select a course with uploaded documents to use Ask, Tutor, or Workflows.
+      {!course && subTab !== 'public' ? (
+        <div className="rounded-2xl border border-dashed border-border-strong bg-surface p-10 text-center space-y-3 text-sm text-navy-muted">
+          <p>Create or select a course with uploaded documents to use Ask, Tutor, or Workflows.</p>
+          <button
+            type="button"
+            onClick={() => setSubTab('public')}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-teal-border bg-teal-soft px-3.5 py-1.5 text-xs font-semibold text-teal-dark"
+          >
+            <Globe className="h-3.5 w-3.5" />
+            Open Public Exercise (Gemini Opt-in)
+          </button>
         </div>
       ) : (
         <div className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex rounded-lg border border-border-subtle bg-canvas p-0.5 text-xs font-medium">
+            <div className="flex flex-wrap rounded-lg border border-border-subtle bg-canvas p-0.5 text-xs font-medium">
               <button
                 type="button"
                 onClick={() => setSubTab('ask')}
@@ -504,19 +517,35 @@ export function AiTutorView({
               >
                 <Workflow className="h-3.5 w-3.5" /> Workflow
               </button>
+              <button
+                type="button"
+                onClick={() => setSubTab('public')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 ${
+                  subTab === 'public' ? 'bg-navy text-canvas' : 'text-navy-muted hover:text-navy'
+                }`}
+              >
+                <Globe className="h-3.5 w-3.5" /> Public Exercise
+              </button>
             </div>
 
-            <select
-              aria-label="Retrieval mode"
-              value={searchMode}
-              onChange={(e) => setSearchMode(e.target.value as SearchMode)}
-              className="rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-xs text-navy"
-            >
-              <option value="bm25">BM25</option>
-              <option value="dense">Dense (MiniLM)</option>
-              <option value="hybrid">Hybrid (RRF)</option>
-            </select>
+            {subTab !== 'public' && (
+              <select
+                aria-label="Retrieval mode"
+                value={searchMode}
+                onChange={(e) => setSearchMode(e.target.value as SearchMode)}
+                className="rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-xs text-navy"
+              >
+                <option value="bm25">BM25</option>
+                <option value="dense">Dense (MiniLM)</option>
+                <option value="hybrid">Hybrid (RRF)</option>
+              </select>
+            )}
           </div>
+
+          {subTab === 'public' ? (
+            <PublicTutorPanel />
+          ) : (
+            <>
 
           {(subTab === 'tutor' || subTab === 'workflow') && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
@@ -554,7 +583,7 @@ export function AiTutorView({
                 >
                   {TUTOR_TASKS.map((t) => (
                     <option key={t} value={t}>
-                      {t}
+                      {TASK_CATEGORY_META[t].group}: {t}
                     </option>
                   ))}
                 </select>
@@ -679,7 +708,7 @@ export function AiTutorView({
               </div>
               <AnswerCard
                 answer={teaching.response}
-                title={task === 'flashcards' ? 'Flashcard Recall Set' : 'Tutor Response'}
+                title={`${TASK_CATEGORY_META[task].group} · ${TASK_CATEGORY_META[task].label}`}
                 flashcardMode={task === 'flashcards'}
               />
             </div>
@@ -721,6 +750,8 @@ export function AiTutorView({
                 />
               )}
             </div>
+          )}
+            </>
           )}
         </div>
       )}
