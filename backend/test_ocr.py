@@ -1,5 +1,6 @@
 ﻿import os, subprocess, base64
 from io import BytesIO
+from pathlib import Path
 from unittest import TestCase, skipUnless
 from unittest.mock import patch
 from pypdf import PdfWriter
@@ -44,6 +45,35 @@ def scanned_pdf(jpeg: bytes) -> bytes:
 
 
 class OCRTests(TestCase):
+    def test_windows_ocr_resolves_relative_pdf_path(self):
+        from .ocr import recognize
+        from unittest.mock import Mock
+
+        process = Mock(stdout=b'{"1":"recognized"}')
+        with (
+            patch("backend.ocr.sys.platform", "win32"),
+            patch.dict("os.environ", {"SystemRoot": "C:\\Windows"}),
+            patch("backend.ocr.subprocess.run", return_value=process) as run,
+            patch.object(subprocess, "CREATE_NO_WINDOW", 0, create=True),
+        ):
+            self.assertEqual(recognize(Path("relative.pdf"), [1]), {1: "recognized"})
+        command = run.call_args.args[0]
+        pdf_path = command[command.index("-PdfPath") + 1]
+        self.assertTrue(Path(pdf_path).is_absolute())
+
+    def test_windows_ocr_is_blocked_off_windows(self):
+        from .ocr import recognize
+        from fastapi import HTTPException
+
+        with (
+            patch("backend.ocr.sys.platform", "linux"),
+            patch("backend.ocr.subprocess.run") as run,
+            self.assertRaises(HTTPException) as exc,
+        ):
+            recognize(Path("relative.pdf"), [1])
+        self.assertEqual(exc.exception.status_code, 503)
+        run.assert_not_called()
+
     @patch("backend.pdf.recognize", return_value={2: "scan"})
     @patch("backend.pdf.PdfReader")
     def test_mixed(self, reader, recognize):

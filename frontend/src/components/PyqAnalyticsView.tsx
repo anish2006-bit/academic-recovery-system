@@ -1,15 +1,61 @@
-import { AlertTriangle, BarChart2, RefreshCw } from 'lucide-react';
+import { AlertTriangle, BarChart2, CheckCircle2, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, fetchPyqHistory } from '../lib/api';
 import { computeYearTrendSeries, extractDistinctYears, groupSimilarQuestions } from '../lib/pyq';
-import { CourseView, PyqHistoryResponse, PyqPattern } from '../types/api';
+import { CourseView, DocumentView, PyqCoverage, PyqHistoryResponse, PyqPattern } from '../types/api';
 import { ErrorAlert } from './ErrorAlert';
 
 interface PyqAnalyticsViewProps {
   course: CourseView | null;
+  documents?: DocumentView[];
 }
 
-export function PyqAnalyticsView({ course }: PyqAnalyticsViewProps) {
+function getCoverageBadge(c: PyqCoverage): {
+  label: string;
+  className: string;
+  kind: 'exact' | 'inferred' | 'mismatch' | 'unknown';
+} {
+  const warnings = c.warnings ?? [];
+  const mismatch = warnings.find((w) => w.code === 'full_marks_mismatch');
+  const inferred = warnings.find((w) => w.code === 'marks_inferred');
+  const hasFullMarks = c.full_marks !== null && c.full_marks !== undefined;
+  const parsed = c.parsed_marks ?? 0;
+
+  if (mismatch || (hasFullMarks && parsed !== c.full_marks)) {
+    const diff = mismatch ? mismatch.difference : parsed - (c.full_marks ?? 0);
+    const sign = diff > 0 ? `+${diff}` : `${diff}`;
+    return {
+      label: `Mismatch (${sign})`,
+      className: 'border-crimson-border bg-crimson-soft text-crimson-text',
+      kind: 'mismatch',
+    };
+  }
+  if (inferred || (c.inferred_marks ?? 0) > 0) {
+    return {
+      label: 'Marks inferred',
+      className: 'border-amber-border bg-amber-soft text-amber-text',
+      kind: 'inferred',
+    };
+  }
+  if (hasFullMarks && parsed === c.full_marks) {
+    return {
+      label: 'Exact match',
+      className: 'border-emerald-border bg-emerald-soft text-emerald-text',
+      kind: 'exact',
+    };
+  }
+  return {
+    label: 'Full marks unknown',
+    className: 'border-border-subtle bg-subtle text-slate-meta',
+    kind: 'unknown',
+  };
+}
+
+export function PyqAnalyticsView({ course, documents = [] }: PyqAnalyticsViewProps) {
+  const docNameById = useMemo(
+    () => new Map(documents.map((d) => [d.id, d.source])),
+    [documents],
+  );
   const [decayRaw, setDecayRaw] = useState('0.8');
   const [thresholdRaw, setThresholdRaw] = useState('0.65');
   const [pattern, setPattern] = useState<PyqPattern>('standard');
@@ -205,23 +251,63 @@ export function PyqAnalyticsView({ course }: PyqAnalyticsViewProps) {
                 <table className="w-full text-left text-xs font-mono tabular-nums">
                   <thead>
                     <tr className="border-b border-border-subtle font-sans text-[11px] uppercase tracking-wider text-slate-meta">
-                      <th className="py-1.5 pr-3">Document ID</th>
+                      <th className="py-1.5 pr-3">Paper</th>
                       <th className="py-1.5 px-3 text-right">Questions Extracted</th>
+                      <th className="py-1.5 px-3 text-right">Extracted / Full Marks</th>
+                      <th className="py-1.5 px-3">Verification</th>
                       <th className="py-1.5 pl-3 text-right">Unparsed Lines</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border-subtle/70">
-                    {data.coverage.map((c) => (
-                      <tr key={c.document_id}>
-                        <td className="py-1.5 pr-3 text-navy">doc #{c.document_id}</td>
-                        <td className="py-1.5 px-3 text-right text-teal-dark font-semibold">
-                          {c.questions}
-                        </td>
-                        <td className="py-1.5 pl-3 text-right text-navy-muted">
-                          {c.unparsed_lines}
-                        </td>
-                      </tr>
-                    ))}
+                    {data.coverage.map((c) => {
+                      const badge = getCoverageBadge(c);
+                      const paperName = docNameById.get(c.document_id);
+                      const parsedMarks = c.parsed_marks ?? 0;
+                      const fullMarksLabel =
+                        c.full_marks !== null && c.full_marks !== undefined ? c.full_marks : '—';
+                      const hasInferred = (c.inferred_marks ?? 0) > 0;
+                      return (
+                        <tr key={c.document_id}>
+                          <td className="py-2 pr-3 text-navy">
+                            <span className="font-sans font-medium">
+                              {paperName ?? `doc #${c.document_id}`}
+                            </span>
+                            {paperName && (
+                              <span className="ml-1.5 text-[10px] text-slate-meta">
+                                #{c.document_id}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 text-right text-teal-dark font-semibold">
+                            {c.questions}
+                          </td>
+                          <td className="py-2 px-3 text-right text-navy">
+                            <span className="font-semibold">{parsedMarks}</span>
+                            <span className="text-slate-meta"> / {fullMarksLabel}</span>
+                            {hasInferred && (
+                              <span className="block text-[10px] text-amber-text font-sans">
+                                ({c.observed_marks ?? 0} observed, {c.inferred_marks} inferred)
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 font-sans">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badge.className}`}
+                            >
+                              {badge.kind === 'exact' ? (
+                                <CheckCircle2 className="h-3 w-3 shrink-0" />
+                              ) : badge.kind === 'mismatch' || badge.kind === 'inferred' ? (
+                                <AlertTriangle className="h-3 w-3 shrink-0" />
+                              ) : null}
+                              {badge.label}
+                            </span>
+                          </td>
+                          <td className="py-2 pl-3 text-right text-navy-muted">
+                            {c.unparsed_lines}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

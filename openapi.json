@@ -41,7 +41,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Plan"
+                  "$ref": "#/components/schemas/Plan-Output"
                 }
               }
             }
@@ -63,6 +63,11 @@
       "post": {
         "summary": "Preview",
         "operationId": "preview_api_pages_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "ocr",
@@ -1122,7 +1127,7 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": {
-                    "$ref": "#/components/schemas/Comparison"
+                    "$ref": "#/components/schemas/backend__comparison__Comparison"
                   },
                   "title": "Response Compare Plans Api Courses  Course  Compare Post"
                 }
@@ -1194,7 +1199,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Report"
+                "$ref": "#/components/schemas/Report-Input"
               }
             }
           }
@@ -2736,6 +2741,177 @@
           }
         }
       }
+    },
+    "/api/courses/{course}/reanalyse": {
+      "post": {
+        "tags": [
+          "Course analysis"
+        ],
+        "summary": "Analyse",
+        "operationId": "analyse_api_courses__course__reanalyse_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Course"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Review"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/backend__course_analysis__Report"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/courses/{course}/auto-plan": {
+      "post": {
+        "tags": [
+          "Course analysis"
+        ],
+        "summary": "Auto Plan",
+        "operationId": "auto_plan_api_courses__course__auto_plan_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Course"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Plan-Input"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/courses/{course}/compare-sources": {
+      "post": {
+        "tags": [
+          "Course analysis"
+        ],
+        "summary": "Compare Sources",
+        "operationId": "compare_sources_api_courses__course__compare_sources_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Course"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Query"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/backend__cross__Comparison"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2815,7 +2991,7 @@
           "report": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Report"
+                "$ref": "#/components/schemas/Report-Input"
               },
               {
                 "type": "null"
@@ -3169,7 +3345,7 @@
           "event": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Report"
+                "$ref": "#/components/schemas/backend__recovery__Report"
               },
               {
                 "type": "null"
@@ -3249,42 +3425,39 @@
         ],
         "title": "Chunk"
       },
-      "Comparison": {
+      "Concept": {
         "properties": {
-          "allocation": {
-            "$ref": "#/components/schemas/Allocation"
+          "name": {
+            "type": "string",
+            "title": "Name"
           },
-          "runtime_ms": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Aliases"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/Reference"
+            },
+            "type": "array",
+            "title": "Evidence"
+          },
+          "score": {
             "type": "number",
-            "title": "Runtime Ms"
-          },
-          "constraint_violations": {
-            "type": "integer",
-            "title": "Constraint Violations"
-          },
-          "utilization_pct": {
-            "type": "number",
-            "title": "Utilization Pct"
-          },
-          "recovery": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Measurement"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "title": "Score"
           }
         },
         "type": "object",
         "required": [
-          "allocation",
-          "runtime_ms",
-          "constraint_violations",
-          "utilization_pct"
+          "name",
+          "aliases",
+          "evidence",
+          "score"
         ],
-        "title": "Comparison"
+        "title": "Concept"
       },
       "CourseInput": {
         "properties": {
@@ -3428,6 +3601,57 @@
           "questions": {
             "type": "integer",
             "title": "Questions"
+          },
+          "full_marks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Marks"
+          },
+          "parsed_marks": {
+            "type": "integer",
+            "title": "Parsed Marks",
+            "default": 0
+          },
+          "observed_marks": {
+            "type": "integer",
+            "title": "Observed Marks",
+            "default": 0
+          },
+          "inferred_marks": {
+            "type": "integer",
+            "title": "Inferred Marks",
+            "default": 0
+          },
+          "missing_marks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Marks"
+          },
+          "group_marks": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Group Marks"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/MarkWarning"
+            },
+            "type": "array",
+            "title": "Warnings"
           }
         },
         "type": "object",
@@ -4225,6 +4449,90 @@
         ],
         "title": "Lesson"
       },
+      "MarkWarning": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "full_marks_mismatch",
+              "marks_inferred"
+            ],
+            "title": "Code"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected"
+          },
+          "parsed": {
+            "type": "integer",
+            "title": "Parsed"
+          },
+          "difference": {
+            "type": "integer",
+            "title": "Difference"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "expected",
+          "parsed",
+          "difference"
+        ],
+        "title": "MarkWarning"
+      },
+      "Match": {
+        "properties": {
+          "left": {
+            "$ref": "#/components/schemas/Reference"
+          },
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "right": {
+            "$ref": "#/components/schemas/Reference"
+          },
+          "other_question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Question"
+          },
+          "shared": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Shared"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "left",
+          "question",
+          "right",
+          "shared",
+          "score"
+        ],
+        "title": "Match"
+      },
       "Measurement": {
         "properties": {
           "allocation": {
@@ -4489,6 +4797,39 @@
         ],
         "title": "Page"
       },
+      "PageCheck": {
+        "properties": {
+          "usable": {
+            "type": "boolean",
+            "title": "Usable"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "document_id": {
+            "type": "integer",
+            "title": "Document Id"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          }
+        },
+        "type": "object",
+        "required": [
+          "usable",
+          "score",
+          "reason",
+          "document_id",
+          "page"
+        ],
+        "title": "PageCheck"
+      },
       "Parameters": {
         "properties": {
           "initial": {
@@ -4537,7 +4878,88 @@
         "type": "object",
         "title": "Parameters"
       },
-      "Plan": {
+      "Plan-Input": {
+        "properties": {
+          "student": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Student"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 40.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 16
+          },
+          "save_topics": {
+            "type": "boolean",
+            "title": "Save Topics",
+            "default": false
+          },
+          "accept": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "string",
+                  "maxLength": 100,
+                  "minLength": 1
+                },
+                {
+                  "type": "string",
+                  "maxLength": 100,
+                  "minLength": 1
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Accept"
+          },
+          "available_minutes": {
+            "type": "integer",
+            "maximum": 1440.0,
+            "minimum": 15.0,
+            "title": "Available Minutes"
+          },
+          "revision_minutes": {
+            "type": "integer",
+            "maximum": 1440.0,
+            "minimum": 0.0,
+            "title": "Revision Minutes",
+            "default": 0
+          },
+          "break_minutes": {
+            "type": "integer",
+            "maximum": 120.0,
+            "minimum": 0.0,
+            "title": "Break Minutes",
+            "default": 0
+          },
+          "algorithm": {
+            "type": "string",
+            "enum": [
+              "equal",
+              "priority",
+              "marginal",
+              "dp"
+            ],
+            "title": "Algorithm",
+            "default": "marginal"
+          }
+        },
+        "type": "object",
+        "required": [
+          "student",
+          "available_minutes"
+        ],
+        "title": "Plan"
+      },
+      "Plan-Output": {
         "properties": {
           "sessions": {
             "items": {
@@ -4892,6 +5314,11 @@
             ],
             "title": "Marks"
           },
+          "marks_inferred": {
+            "type": "boolean",
+            "title": "Marks Inferred",
+            "default": false
+          },
           "topic": {
             "anyOf": [
               {
@@ -4911,6 +5338,22 @@
           "group": {
             "type": "integer",
             "title": "Group"
+          },
+          "context": {
+            "type": "string",
+            "title": "Context",
+            "default": ""
+          },
+          "end_page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Page"
           }
         },
         "type": "object",
@@ -4925,7 +5368,63 @@
         ],
         "title": "Question"
       },
-      "Report": {
+      "Reference": {
+        "properties": {
+          "document_id": {
+            "type": "integer",
+            "title": "Document Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "start_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Seconds"
+          },
+          "end_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Seconds"
+          },
+          "video_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "kind",
+          "page"
+        ],
+        "title": "Reference"
+      },
+      "Report-Input": {
         "properties": {
           "session_id": {
             "type": "integer",
@@ -5048,6 +5547,55 @@
           "status"
         ],
         "title": "Result"
+      },
+      "Review": {
+        "properties": {
+          "student": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Student"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 40.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 16
+          },
+          "save_topics": {
+            "type": "boolean",
+            "title": "Save Topics",
+            "default": false
+          },
+          "accept": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "string",
+                  "maxLength": 100,
+                  "minLength": 1
+                },
+                {
+                  "type": "string",
+                  "maxLength": 100,
+                  "minLength": 1
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Accept"
+          }
+        },
+        "type": "object",
+        "required": [
+          "student"
+        ],
+        "title": "Review"
       },
       "SavedPlan": {
         "properties": {
@@ -5216,6 +5764,38 @@
           "choice"
         ],
         "title": "Submission"
+      },
+      "Suggestion": {
+        "properties": {
+          "parent": {
+            "type": "string",
+            "title": "Parent"
+          },
+          "child": {
+            "type": "string",
+            "title": "Child"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "explanation": {
+            "type": "string",
+            "title": "Explanation"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Reference"
+          }
+        },
+        "type": "object",
+        "required": [
+          "parent",
+          "child",
+          "confidence",
+          "explanation",
+          "source"
+        ],
+        "title": "Suggestion"
       },
       "Target": {
         "properties": {
@@ -5520,6 +6100,176 @@
           "source"
         ],
         "title": "YouTube"
+      },
+      "backend__comparison__Comparison": {
+        "properties": {
+          "allocation": {
+            "$ref": "#/components/schemas/Allocation"
+          },
+          "runtime_ms": {
+            "type": "number",
+            "title": "Runtime Ms"
+          },
+          "constraint_violations": {
+            "type": "integer",
+            "title": "Constraint Violations"
+          },
+          "utilization_pct": {
+            "type": "number",
+            "title": "Utilization Pct"
+          },
+          "recovery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Measurement"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "allocation",
+          "runtime_ms",
+          "constraint_violations",
+          "utilization_pct"
+        ],
+        "title": "Comparison"
+      },
+      "backend__course_analysis__Report": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/PageCheck"
+            },
+            "type": "array",
+            "title": "Checks"
+          },
+          "concepts": {
+            "items": {
+              "$ref": "#/components/schemas/Concept"
+            },
+            "type": "array",
+            "title": "Concepts"
+          },
+          "graph": {
+            "$ref": "#/components/schemas/Graph"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/Suggestion"
+            },
+            "type": "array",
+            "title": "Suggestions"
+          },
+          "history": {
+            "$ref": "#/components/schemas/History"
+          },
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/Match"
+            },
+            "type": "array",
+            "title": "Connections"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/Target"
+            },
+            "type": "array",
+            "title": "Targets"
+          },
+          "mastery_known": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Mastery Known"
+          },
+          "method": {
+            "type": "string",
+            "title": "Method"
+          }
+        },
+        "type": "object",
+        "required": [
+          "checks",
+          "concepts",
+          "graph",
+          "suggestions",
+          "history",
+          "connections",
+          "targets",
+          "mastery_known",
+          "method"
+        ],
+        "title": "Report"
+      },
+      "backend__cross__Comparison": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/Hit"
+            },
+            "type": "array",
+            "title": "Hits"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "hits",
+          "missing"
+        ],
+        "title": "Comparison"
+      },
+      "backend__recovery__Report": {
+        "properties": {
+          "session_id": {
+            "type": "integer",
+            "title": "Session Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "missed"
+            ],
+            "title": "Status"
+          },
+          "elapsed": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1440.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "status"
+        ],
+        "title": "Report"
       }
     },
     "securitySchemes": {

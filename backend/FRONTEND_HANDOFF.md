@@ -2,7 +2,7 @@
 
 **Authentication required.** See [account integration and upgrade instructions](AUTH_HANDOFF.md) before switching the frontend proxy.
 
-Use backend/openapi.generated.json. The root contract and original health, plan and pages routes remain unchanged. From the repo root in PowerShell run
+Use the canonical root openapi.json. The contract and original health, plan and pages routes remain unchanged. From the repo root in PowerShell run
 
 ```powershell
 .venv/Scripts/python -m pip install -r backend/requirements.txt

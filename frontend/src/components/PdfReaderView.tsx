@@ -165,7 +165,7 @@ export function PdfReaderView({
           <ShieldCheck className="h-4 w-4 text-teal-dark shrink-0 mt-0.5" aria-hidden="true" />
           <p className="leading-relaxed">
             <strong className="text-navy">Local, in-memory PDF extraction only.</strong> Raw bytes
-            are sent to your local <span className="font-mono">POST /api/pages</span> endpoint.
+            are sent to your authenticated local <span className="font-mono">POST /api/pages</span> endpoint.
             Document contents are <strong>never persisted</strong> to browser storage, never uploaded
             externally, and cleared when you refresh or click Clear Document. Only use trusted PDFs locally.
           </p>

@@ -14,7 +14,10 @@ import {
   AuthAccess,
   AuthCredentials,
   AuthIdentity,
+  AutoPlanRequest,
   ComparisonResult,
+  CourseAnalysisReport,
+  CourseAnalysisReviewRequest,
   CourseInput,
   CoursePatch,
   CourseView,
@@ -45,6 +48,7 @@ import {
   RevisionMode,
   SavedPlan,
   SearchHit,
+  SourceComparisonResult,
   StoredDiagnosticQuestion,
   StoredPage,
   TopicPatch,
@@ -66,6 +70,7 @@ export class ApiError extends Error {
     | 'conflict'
     | 'not_found'
     | 'unauthorized'
+    | 'forbidden'
     | 'rate_limited'
     | 'unavailable'
     | 'timeout'
@@ -196,6 +201,20 @@ async function parseErrorResponse(
       actionHint: detail === 'Invalid credentials'
         ? 'Check the exact username, including any trailing punctuation. Passwords are case-sensitive.'
         : 'Sign in with your account credentials to continue.',
+      rawBody: body,
+    });
+  }
+
+  if (response.status === 403) {
+    const detail =
+      body && typeof body === 'object' && 'detail' in body && typeof (body as { detail: unknown }).detail === 'string'
+        ? (body as { detail: string }).detail
+        : 'Access denied';
+    return new ApiError({
+      message: detail,
+      status: 403,
+      kind: 'forbidden',
+      actionHint: 'You do not have permission for this resource. Confirm you are signed into the owning account.',
       rawBody: body,
     });
   }
@@ -559,7 +578,7 @@ export async function extractPdfPages(
   options: { ocr?: boolean; signal?: AbortSignal; onProgress?: ProgressHandler } = {},
 ): Promise<PdfPage[]> {
   const suffix = options.ocr === undefined ? '' : '?ocr=' + options.ocr;
-  return postPdf('/api/pages' + suffix, fileBytes, false, options.signal, options.onProgress);
+  return postPdf('/api/pages' + suffix, fileBytes, true, options.signal, options.onProgress);
 }
 
 // --- Courses & Students ---
@@ -1162,4 +1181,45 @@ export async function downloadPlanCalendarIcs(
     `study-plan-${planId}.ics`,
     signal,
   );
+}
+
+// --- Course Analysis, Auto-Plan & Source Comparison ---
+
+export async function reanalyseCourse(
+  courseId: number,
+  payload: CourseAnalysisReviewRequest,
+  signal?: AbortSignal,
+): Promise<CourseAnalysisReport> {
+  return fetchJson<CourseAnalysisReport>(`/api/courses/${courseId}/reanalyse`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+export async function autoPlanCourse(
+  courseId: number,
+  payload: AutoPlanRequest,
+  signal?: AbortSignal,
+): Promise<PlanChangeResponse> {
+  return fetchJson<PlanChangeResponse>(`/api/courses/${courseId}/auto-plan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+export async function compareCourseSources(
+  courseId: number,
+  query: AiSearchQuery,
+  signal?: AbortSignal,
+): Promise<SourceComparisonResult> {
+  return fetchJson<SourceComparisonResult>(`/api/courses/${courseId}/compare-sources`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(query),
+    signal,
+  });
 }

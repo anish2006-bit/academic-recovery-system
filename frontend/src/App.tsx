@@ -733,7 +733,7 @@ export default function App() {
               (isPublicReaderView ? (
                 <div className="space-y-4">
                   <div className="flex justify-between items-center text-xs text-slate-meta">
-                    <span>Public stateless PDF extractor (<span className="font-mono">POST /api/pages</span>)</span>
+                    <span>Stateless PDF extractor (<span className="font-mono">POST /api/pages</span> — requires sign-in)</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -768,10 +768,16 @@ export default function App() {
                 <DocumentLibraryView
                   key={sessionEpoch}
                   course={activeCourse}
+                  studentId={studentId}
                   documents={documents}
                   graph={courseGraph}
                   aiStatus={aiStatus}
                   onDocumentsChanged={handleRefreshDocuments}
+                  onRefreshWorkspace={handleRefreshMasteryAndGraph}
+                  onPlanGenerated={async (change) => {
+                    const revs = await fetchPlanRevisions(change.plan_id);
+                    await handlePlanStateChange(change, revs);
+                  }}
                   pages={pdfPages}
                   fileName={pdfFileName}
                   fileSizeBytes={pdfFileSizeBytes}
@@ -797,12 +803,13 @@ export default function App() {
                 studentId={studentId}
                 graph={courseGraph}
                 mastery={masteryProfile}
+                documents={documents}
                 onGraphUpdated={(next) => setCourseGraph(next)}
                 onRefreshGraphAndMastery={handleRefreshMasteryAndGraph}
               />
             )}
 
-            {activeTab === 'pyq' && <PyqAnalyticsView course={activeCourse} />}
+            {activeTab === 'pyq' && <PyqAnalyticsView course={activeCourse} documents={documents} />}
 
             {activeTab === 'mastery' && (
               <MasteryView
@@ -835,8 +842,8 @@ export default function App() {
                 <div className="space-y-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs text-slate-meta">
-                      Public stateless baseline planner (<span className="font-mono">POST /api/plan</span>) —
-                      Classical Mechanics sample demo.
+                      Sample study planner demo — Classical Mechanics (changes are not saved to a
+                      course).
                     </p>
                     <button
                       type="button"
@@ -974,7 +981,7 @@ export default function App() {
             Academic Recovery · Local-first adaptive learning workspace · Cloud Gemini is opt-in
             only for public exercises
           </span>
-          <span className="font-mono text-[11px]">API proxy: /api → http://127.0.0.1:8002</span>
+          <span className="text-[11px] text-slate-meta">Data stays on this computer</span>
         </div>
       </footer>
 

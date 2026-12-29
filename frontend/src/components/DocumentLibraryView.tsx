@@ -30,10 +30,12 @@ import {
   EditableTopic,
   GraphResponse,
   PdfPage,
+  PlanChangeResponse,
   SearchHit,
   SearchMode,
   StoredPage,
 } from '../types/api';
+import { CourseAnalysisPanel } from './CourseAnalysisPanel';
 import { ErrorAlert } from './ErrorAlert';
 import { LectureLibraryPanel } from './LectureLibraryPanel';
 import { PdfReaderView } from './PdfReaderView';
@@ -41,10 +43,13 @@ import { RevisionExportPanel } from './RevisionExportPanel';
 
 interface DocumentLibraryViewProps {
   course: CourseView | null;
+  studentId?: string;
   documents: DocumentView[];
   graph: GraphResponse | null;
   aiStatus: AiAvailability | null;
   onDocumentsChanged: () => Promise<void>;
+  onRefreshWorkspace?: () => Promise<void>;
+  onPlanGenerated?: (change: PlanChangeResponse) => Promise<void>;
   pages: PdfPage[];
   fileName: string | null;
   fileSizeBytes: number | null;
@@ -71,10 +76,13 @@ const KIND_STYLES: Record<DocumentKind, string> = {
 
 export function DocumentLibraryView({
   course,
+  studentId = '',
   documents,
   graph,
   aiStatus,
   onDocumentsChanged,
+  onRefreshWorkspace,
+  onPlanGenerated,
   pages,
   fileName,
   fileSizeBytes,
@@ -84,7 +92,7 @@ export function DocumentLibraryView({
   onAddTopicToPlanner,
   onGoToPlanner,
 }: DocumentLibraryViewProps) {
-  const [mode, setMode] = useState<'library' | 'lectures' | 'revision' | 'reader'>('library');
+  const [mode, setMode] = useState<'library' | 'analysis' | 'lectures' | 'revision' | 'reader'>('library');
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   // Upload options
@@ -304,6 +312,15 @@ export function DocumentLibraryView({
           </button>
           <button
             type="button"
+            onClick={() => setMode('analysis')}
+            className={`rounded-md px-3 py-1.5 transition-colors ${
+              mode === 'analysis' ? 'bg-navy text-canvas' : 'text-navy-muted hover:text-navy'
+            }`}
+          >
+            Course Analysis
+          </button>
+          <button
+            type="button"
             onClick={() => setMode('lectures')}
             className={`rounded-md px-3 py-1.5 transition-colors ${
               mode === 'lectures' ? 'bg-navy text-canvas' : 'text-navy-muted hover:text-navy'
@@ -348,6 +365,23 @@ export function DocumentLibraryView({
           Create or select a course in the bar above to upload documents, import lectures, or export
           revision notes.
         </div>
+      ) : mode === 'analysis' ? (
+        <CourseAnalysisPanel
+          course={course}
+          studentId={studentId}
+          documents={documents}
+          aiStatus={aiStatus}
+          onRefreshWorkspace={onRefreshWorkspace}
+          onPlanGenerated={onPlanGenerated}
+          onOpenDocumentPages={(docId) => {
+            const target = documents.find((d) => d.id === docId);
+            if (!target) return;
+            setMode('library');
+            void handleOpenPages(target);
+          }}
+          onOpenReader={() => setMode('reader')}
+          onOpenRevision={() => setMode('revision')}
+        />
       ) : mode === 'lectures' ? (
         <LectureLibraryPanel
           course={course}
@@ -511,8 +545,8 @@ export function DocumentLibraryView({
                     <div className="space-y-0.5">
                       <p className="font-semibold">
                         {uploadNotice.duplicate
-                          ? `Duplicate PDF (duplicate=true) — reused record #${uploadNotice.id} (${uploadNotice.source})`
-                          : `Uploaded "${uploadNotice.source}" as record #${uploadNotice.id}`}
+                          ? `Already in library — reused "${uploadNotice.source}"`
+                          : `Added "${uploadNotice.source}" to your course`}
                       </p>
                       {uploadNotice.warnings?.map((warning) => (
                         <p role="alert" key={warning}>{warning}</p>
@@ -550,13 +584,13 @@ export function DocumentLibraryView({
                     Semantic &amp; Keyword Search
                   </h2>
                   <span
-                    className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                       aiStatus?.dense
                         ? 'bg-emerald-soft text-emerald-text border border-emerald-border'
                         : 'bg-subtle text-slate-meta'
                     }`}
                   >
-                    {aiStatus?.dense ? 'MiniLM ONNX ready' : 'BM25 only'}
+                    {aiStatus?.dense ? 'Smart + keyword search ready' : 'Keyword search only'}
                   </span>
                 </div>
 
@@ -588,9 +622,9 @@ export function DocumentLibraryView({
                       onChange={(e) => setSearchMode(e.target.value as SearchMode)}
                       className="rounded-lg border border-border-subtle bg-canvas px-2 py-1 text-navy"
                     >
-                      <option value="bm25">BM25 (keyword)</option>
-                      <option value="dense">Dense (MiniLM)</option>
-                      <option value="hybrid">Hybrid (RRF)</option>
+                      <option value="bm25">Keyword (exact)</option>
+                      <option value="dense">Meaning-based</option>
+                      <option value="hybrid">Hybrid (recommended)</option>
                     </select>
 
                     <select
@@ -884,19 +918,29 @@ export function DocumentLibraryView({
                     Extracted Text &amp; Chunks: {viewingDoc.source} (#{viewingDoc.id})
                   </h2>
                   <p className="text-xs text-slate-meta">
-                    Stored page text and zero-based word-offset chunks from the backend.
+                    Read-only extracted text and searchable passages preserved from your uploaded
+                    PDF.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setViewingDoc(null);
-                    setStoredPages([]);
-                  }}
-                  className="rounded-lg border border-border-subtle px-2.5 py-1 text-xs text-navy-muted hover:text-navy"
-                >
-                  Close
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMode('revision')}
+                    className="rounded-lg border border-teal-border bg-teal-soft px-2.5 py-1 text-xs font-medium text-teal-dark hover:bg-teal hover:text-canvas"
+                  >
+                    Formula Scratchpad
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewingDoc(null);
+                      setStoredPages([]);
+                    }}
+                    className="rounded-lg border border-border-subtle px-2.5 py-1 text-xs text-navy-muted hover:text-navy"
+                  >
+                    Close
+                  </button>
+                </div>
               </div>
 
               {loadingPages ? (

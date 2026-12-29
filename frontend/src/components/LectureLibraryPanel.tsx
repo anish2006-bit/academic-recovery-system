@@ -378,9 +378,8 @@ export function LectureLibraryPanel({
               <div className="flex items-start gap-2 rounded-xl border border-amber-border bg-amber-soft/50 px-3 py-2 text-[11px] text-amber-text">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
                 <span>
-                  Requires backend <span className="font-mono">YOUTUBE_CAPTION_TOKEN</span> and{' '}
-                  <span className="font-mono">YOUTUBE_ACCOUNT_ID</span>. Public playback alone does
-                  not grant caption download access.
+                  Automatic caption download requires authorized YouTube access configured on this
+                  computer. You can always upload a transcript file instead.
                 </span>
               </div>
 
@@ -427,14 +426,8 @@ export function LectureLibraryPanel({
                   <span>Optional local Faster-Whisper transcription</span>
                 </div>
                 <p>
-                  Not installed by default. Requires backend{' '}
-                  <span className="font-mono">requirements-speech.txt</span> and a local{' '}
-                  <span className="font-mono">WHISPER_MODEL_DIR</span> CTranslate2 model (
-                  <span className="font-mono">model.bin</span>,{' '}
-                  <span className="font-mono">tokenizer.json</span>,{' '}
-                  <span className="font-mono">config.json</span>). Limit: 100 MiB and 3 hours.
-                  Temporary media is deleted after processing; returns HTTP 503 if unconfigured or
-                  429 when busy.
+                  Optional feature: requires local speech-to-text setup and model weights. Limit:
+                  100 MiB and 3 hours. Temporary media is deleted after processing.
                 </p>
               </div>
 

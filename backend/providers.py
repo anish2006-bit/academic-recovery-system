@@ -1,3 +1,4 @@
+import json
 import os, re, time
 import ssl
 from pathlib import Path
@@ -71,6 +72,71 @@ class Fixture:
         )
 
 
+def local_schema(
+    prompt: str, paired: bool, *, derivation: bool = False, explain: bool = False
+) -> dict:
+    """Limit local citation choices to actual, contiguous source passages."""
+    schema = Generation.model_json_schema()
+    try:
+        evidence = json.loads(prompt)["evidence"]
+    except (ValueError, KeyError, TypeError):
+        return schema
+    if not evidence:
+        return schema
+    item = schema["$defs"]["Item"]
+    fields = item["properties"]
+    item["required"] = ["content", "quotes", "sources"]
+    if paired:
+        fields["question"] = fields.pop("content")
+        fields["question"]["description"] = "Question for the student"
+        item["properties"] = {
+            name: fields[name] for name in ("question", "answer", "quotes", "sources")
+        }
+        fields = item["properties"]
+        fields["answer"] = dict(type="string", minLength=1, maxLength=2000)
+        item["required"] = ["question", "answer", "quotes", "sources"]
+    else:
+        fields.pop("answer")
+        if derivation:
+            item["properties"] = {
+                "steps": dict(
+                    type="array", items=dict(type="string"), minItems=2, maxItems=6
+                ),
+                "quotes": fields["quotes"],
+                "sources": fields["sources"],
+            }
+            fields = item["properties"]
+            item["required"] = list(fields)
+        elif explain:
+            fields["explanation"] = fields.pop("content")
+            fields["meaning"] = dict(type="string", minLength=1)
+            fields = {
+                key: fields[key]
+                for key in ("explanation", "meaning", "quotes", "sources")
+            }
+            item["properties"] = fields
+            item["required"] = list(fields)
+    schema["properties"]["items"]["maxItems"] = 5 if paired else 1
+    quotes = []
+    for hit in evidence:
+        sentences = re.split(r"(?<=[.!?])\s+", " ".join(hit["text"].split()))
+        quotes.extend(s[:350] for s in sentences if len(s) >= 15)
+    if quotes:
+        fields["quotes"] = dict(
+            type="array",
+            minItems=1,
+            maxItems=1,
+            items=dict(type="string", enum=quotes[:60]),
+        )
+        fields["sources"] = dict(
+            type="array",
+            minItems=1,
+            maxItems=1,
+            items=dict(type="integer", enum=[hit["id"] for hit in evidence]),
+        )
+    return schema
+
+
 class Remote:
     def __init__(self, name: Literal["ollama", "gemini"], model: str):
         self.name = name
@@ -105,15 +171,20 @@ class Remote:
             ):
                 raise Failure("unavailable")
             url = "http://127.0.0.1:11434/api/chat"
+            paired = "nonempty separate answer" in system
+            derivation = "Derive step by step" in system and not paired
+            explain = "Explain in everyday language" in system and not paired
             payload = dict(
                 model=self.model,
                 stream=False,
-                format=Generation.model_json_schema(),
+                format=local_schema(
+                    prompt, paired, derivation=derivation, explain=explain
+                ),
                 messages=[
                     dict(role="system", content=system),
                     dict(role="user", content=prompt),
                 ],
-                options=dict(num_predict=2048),
+                options=dict(num_predict=768, temperature=0, seed=42),
             )
         attempts = 1 if self.name == "gemini" else 3
         for attempt in range(attempts):
@@ -126,7 +197,7 @@ class Remote:
                         ssl.create_default_context() if self.name == "gemini" else True
                     ),
                     trust_env=False,
-                    timeout=20,
+                    timeout=90 if self.name == "ollama" else 20,
                     follow_redirects=False,
                 )
                 if response.status_code == 429 or response.status_code >= 500:
@@ -145,6 +216,34 @@ class Remote:
                     tokens = data.get("usageMetadata", {}).get("totalTokenCount")
                 else:
                     raw = data["message"]["content"]
+                    if derivation:
+                        worked = json.loads(raw)
+                        for result in worked["items"]:
+                            steps = result.pop("steps")
+                            if (
+                                not isinstance(steps, list)
+                                or len(set(steps)) < 2
+                                or not all(s.strip() for s in steps)
+                            ):
+                                raise Failure("invalid_response")
+                            result["content"] = "\n".join(
+                                re.sub(r"(?m)^id_\d+_text_\d+\s*$", "", step).strip()
+                                for step in steps
+                            )
+                        raw = json.dumps(worked)
+                    elif explain:
+                        lesson = json.loads(raw)
+                        for entry in lesson["items"]:
+                            detail = [
+                                entry.pop(k).strip() for k in ("explanation", "meaning")
+                            ]
+                            entry["content"] = " ".join(dict.fromkeys(detail))
+                        raw = json.dumps(lesson)
+                    elif paired:
+                        cards = json.loads(raw)
+                        for card in cards["items"]:
+                            card["content"] = card.pop("question")
+                        raw = json.dumps(cards)
                     tokens = (
                         data["eval_count"] + data.get("prompt_eval_count", 0)
                         if "eval_count" in data

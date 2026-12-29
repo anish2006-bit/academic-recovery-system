@@ -2,7 +2,7 @@
 
 **Authentication required.** See [account integration and upgrade instructions](AUTH_HANDOFF.md) before switching the frontend proxy.
 
-The existing routes and component schemas are unchanged. Use openapi.generated.json for complete types. Each request below uses JSON. Course examples use /api/courses/1/ai as the prefix. The two global endpoints use /api/ai.
+The existing routes and component schemas are unchanged. Use the root openapi.json for complete types. Each request below uses JSON. Course examples use /api/courses/1/ai as the prefix. The two global endpoints use /api/ai.
 
 ## Startup
 

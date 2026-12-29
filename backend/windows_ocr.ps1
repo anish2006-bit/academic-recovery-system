@@ -1,4 +1,4 @@
-﻿param([string]$Pages, [string]$PdfPath, [ValidateRange(1200, 3200)][int]$LongEdge=2400)
+﻿param([string]$Pages, [string]$PdfPath, [ValidateRange(1200, 3200)][int]$LongEdge=2400, [switch]$ReadingOrder)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Data.Pdf.PdfDocument,Windows.Data.Pdf,ContentType=WindowsRuntime]
@@ -32,8 +32,33 @@ foreach ($number in $Pages.Split(',')) {
         $render.Seek(0)
         $decoder = Wait-OcrOperation ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($render)) ([Windows.Graphics.Imaging.BitmapDecoder])
         $bitmap = Wait-OcrOperation $decoder.GetSoftwareBitmapAsync() ([Windows.Graphics.Imaging.SoftwareBitmap])
+        # Grayscale reduces memory and colour noise on the selective retry.
+        if ($LongEdge -eq 3200 -and !$ReadingOrder) {
+            $gray = [Windows.Graphics.Imaging.SoftwareBitmap]::Convert($bitmap, [Windows.Graphics.Imaging.BitmapPixelFormat]::Gray8)
+            $bitmap.Dispose()
+            $bitmap = $gray
+        }
         $recognized = Wait-OcrOperation $engine.RecognizeAsync($bitmap) ([Windows.Media.Ocr.OcrResult])
-        $result[$number] = ($recognized.Lines | ForEach-Object { $_.Text }) -join [Environment]::NewLine
+        if ($ReadingOrder) {
+            # Column grouping can separate exam labels from the text on their right.
+            $lines = foreach ($line in $recognized.Lines) {
+                $rect = @($line.Words)[0].BoundingRect
+                [pscustomobject]@{ X=[double]$rect.X; Y=([double]$rect.Y + [double]$rect.Height/2); H=[double]$rect.Height; Text=$line.Text }
+            }
+            $rows = [Collections.Generic.List[string]]::new()
+            $current = @()
+            foreach ($item in ($lines | Sort-Object Y)) {
+                if ($current.Count -and ($item.Y - $current[0].Y) -gt 0.65 * [Math]::Max($item.H,$current[0].H)) {
+                    $rows.Add((($current | Sort-Object X).Text -join ' '))
+                    $current = @()
+                }
+                $current += $item
+            }
+            if ($current.Count) { $rows.Add((($current | Sort-Object X).Text -join ' ')) }
+            $result[$number] = $rows -join [Environment]::NewLine
+        } else {
+            $result[$number] = ($recognized.Lines | ForEach-Object { $_.Text }) -join [Environment]::NewLine
+        }
     } catch {
         $result[$number] = $null
     } finally {

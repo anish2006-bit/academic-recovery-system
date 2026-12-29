@@ -27,7 +27,7 @@ export function RevisionExportPanel({ course, graph }: RevisionExportPanelProps)
   // Client-only OCR / formula draft correction workspace
   const [draftText, setDraftText] = useState('');
 
-  const handleLoadTex = async (downloadImmediately: boolean) => {
+  const handleLoadTex = async (downloadImmediately: boolean, preserveNotice = false) => {
     const cleanTopic = topic.trim();
     if (!cleanTopic) {
       setError('Enter or select a topic name first.');
@@ -35,7 +35,9 @@ export function RevisionExportPanel({ course, graph }: RevisionExportPanelProps)
     }
     setIsLoadingTex(true);
     setError(null);
-    setPdfNotice(null);
+    if (!preserveNotice) {
+      setPdfNotice(null);
+    }
     try {
       const result = await downloadRevisionExport(course.id, {
         topic: cleanTopic,
@@ -77,9 +79,9 @@ export function RevisionExportPanel({ course, graph }: RevisionExportPanelProps)
     } catch (err) {
       if (err instanceof ApiError && err.status === 503) {
         setPdfNotice(
-          `PDF compilation is unavailable on this backend (HTTP 503: ${err.message}). Loaded .tex fallback below so you can compile locally or save the LaTeX source.`,
+          'Local PDF compilation is not enabled on this computer. Loaded the LaTeX (.tex) source below so you can save or compile it locally.',
         );
-        await handleLoadTex(false);
+        await handleLoadTex(false, true);
       } else {
         setError(err instanceof ApiError ? err : 'PDF export failed.');
       }

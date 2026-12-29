@@ -1,5 +1,5 @@
 /**
- * TypeScript contract mirrored from backend/openapi.generated.json (port 8002).
+ * TypeScript contract mirrored from the canonical root openapi.json (port 8002).
  */
 
 export interface TopicRequest {
@@ -160,10 +160,22 @@ export interface GraphResponse {
 
 export type PyqPattern = 'standard' | 'parenthesized' | 'numbered';
 
+export interface PyqMarkWarning {
+  code: 'full_marks_mismatch' | 'marks_inferred';
+  expected: number | null;
+  parsed: number;
+  difference: number;
+}
+
 export interface PyqCoverage {
   document_id: number;
   questions: number;
   unparsed_lines: number;
+  full_marks?: number | null;
+  parsed_marks?: number;
+  observed_marks?: number;
+  inferred_marks?: number;
+  warnings?: PyqMarkWarning[];
 }
 
 export interface PyqQuestion {
@@ -176,6 +188,8 @@ export interface PyqQuestion {
   topic: string | null;
   similarity: number;
   group: number;
+  context?: string;
+  end_page?: number | null;
 }
 
 export interface PyqHistoryResponse {
@@ -517,6 +531,81 @@ export interface AgendaEvent {
 export interface AgendaResponse {
   sequence: number;
   events: AgendaEvent[];
+}
+
+// --- Course Analysis, Auto-Planning & Source Comparison ---
+
+export interface AnalysisReference {
+  document_id: number;
+  kind: string;
+  page: number;
+  start_seconds?: number | null;
+  end_seconds?: number | null;
+  video_id?: string | null;
+}
+
+export interface AnalysisPageCheck {
+  usable: boolean;
+  score: number;
+  reason: string;
+  document_id: number;
+  page: number;
+}
+
+export interface DiscoveredConcept {
+  name: string;
+  aliases: string[];
+  evidence: AnalysisReference[];
+  score: number;
+}
+
+export interface PrerequisiteSuggestion {
+  parent: string;
+  child: string;
+  confidence: number;
+  explanation: string;
+  source: AnalysisReference;
+}
+
+export interface CrossSourceMatch {
+  left: AnalysisReference;
+  question: string;
+  right: AnalysisReference;
+  other_question?: string | null;
+  shared: string[];
+  score: number;
+}
+
+export interface CourseAnalysisReviewRequest {
+  student: string;
+  limit?: number;
+  save_topics?: boolean;
+  accept?: [string, string][];
+}
+
+export interface CourseAnalysisReport {
+  checks: AnalysisPageCheck[];
+  concepts: DiscoveredConcept[];
+  graph: GraphResponse;
+  suggestions: PrerequisiteSuggestion[];
+  history: PyqHistoryResponse;
+  connections: CrossSourceMatch[];
+  targets: OptimizerTopicInput[];
+  mastery_known: string[];
+  method: string;
+}
+
+export interface AutoPlanRequest extends CourseAnalysisReviewRequest {
+  available_minutes: number;
+  revision_minutes?: number;
+  break_minutes?: number;
+  algorithm?: OptimizerAlgorithm;
+}
+
+export interface SourceComparisonResult {
+  status: string;
+  hits: SearchHit[];
+  missing: string[];
 }
 
 // --- UI editable types ---

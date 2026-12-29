@@ -88,6 +88,46 @@ function ItemQuotes({ item, sources }: { item: AiAnswerItem; sources: AiAnswer['
   );
 }
 
+const RESPONSE_STATUS_META: Record<
+  AiAnswer['status'],
+  { label: string; badgeClass: string; note?: string }
+> = {
+  generated: {
+    label: 'Local AI generated',
+    badgeClass: 'border-emerald-border bg-emerald-soft text-emerald-text',
+  },
+  extractive: {
+    label: 'Extractive fallback (no AI model)',
+    badgeClass: 'border-amber-border bg-amber-soft text-amber-text',
+    note: 'No local AI model is active. Showing direct excerpts and simple fill-in-the-blank prompts from your course files instead.',
+  },
+  unavailable: {
+    label: 'Provider unavailable',
+    badgeClass: 'border-border-strong bg-subtle text-navy-muted',
+    note: 'The configured AI provider is offline or unavailable. Relevant course excerpts are shown verbatim below.',
+  },
+  rate_limited: {
+    label: 'Provider busy',
+    badgeClass: 'border-amber-border bg-amber-soft text-amber-text',
+    note: 'The AI provider is temporarily rate-limited. Wait briefly before trying again.',
+  },
+  insufficient: {
+    label: 'No matching excerpts',
+    badgeClass: 'border-border-subtle bg-subtle text-slate-meta',
+    note: 'No course excerpts matched this question closely enough to answer safely.',
+  },
+  invalid_response: {
+    label: 'Draft rejected (citation check failed)',
+    badgeClass: 'border-crimson-border bg-crimson-soft text-crimson-text',
+    note: 'Generated items were rejected because quote/citation validation failed. Retained source excerpts are shown verbatim below.',
+  },
+  test: {
+    label: 'Test mode output',
+    badgeClass: 'border-amber-border bg-amber-soft text-amber-text',
+    note: 'Generated using the offline test fixture.',
+  },
+};
+
 function FlashcardDeck({ answer }: { answer: AiAnswer }) {
   const cards = answer.items ?? [];
   const [index, setIndex] = useState(0);
@@ -99,6 +139,12 @@ function FlashcardDeck({ answer }: { answer: AiAnswer }) {
 
   return (
     <div className="rounded-xl border border-teal-border bg-surface p-5 space-y-3">
+      {answer.status === 'extractive' && (
+        <p className="rounded-lg border border-amber-border bg-amber-soft/55 px-3 py-1.5 text-[11px] text-amber-text">
+          Fill-in-the-blank fallback (not AI-generated). Verify prompts and math tokens against your
+          source notes.
+        </p>
+      )}
       <div className="flex items-center justify-between text-xs">
         <span className="font-semibold text-teal-dark">
           Flashcard {safeIndex + 1} / {cards.length}
@@ -174,37 +220,38 @@ function AnswerCard({
 }) {
   const [revealed, setRevealed] = useState<Record<number, boolean>>({});
   const useDeck = flashcardMode && (answer.items ?? []).length > 0;
+  const statusMeta = RESPONSE_STATUS_META[answer.status] ?? {
+    label: answer.status,
+    badgeClass: 'border-teal-border bg-teal-soft text-teal-dark',
+  };
 
   return (
     <div className="rounded-xl border border-border-subtle bg-canvas/70 p-4 space-y-3 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-semibold text-navy">{title ?? 'Grounded Response'}</span>
-        <div className="flex items-center gap-2 font-mono text-[10px]">
+        <div className="flex items-center gap-2 text-[10px]">
           <span
-            className={`rounded-full border px-2 py-0.5 font-semibold ${
-              answer.status === 'invalid_response'
-                ? 'border-crimson-border bg-crimson-soft text-crimson-text'
-                : 'border-teal-border bg-teal-soft text-teal-dark'
-            }`}
+            className={`rounded-full border px-2 py-0.5 font-semibold ${statusMeta.badgeClass}`}
           >
-            status: {answer.status}
+            {statusMeta.label}
           </span>
           {answer.tokens !== null && answer.tokens !== undefined && (
-            <span className="text-slate-meta">{answer.tokens} tokens</span>
+            <span className="font-mono text-slate-meta">{answer.tokens} tokens</span>
           )}
         </div>
       </div>
 
-      {answer.status === 'test' && (
-        <p className="rounded border border-amber-border bg-amber-soft px-2.5 py-1 text-[11px] text-amber-text">
-          Test fixture output (AI_PROVIDER=test).
-        </p>
-      )}
-
-      {answer.status === 'invalid_response' && (
-        <p className="rounded border border-crimson-border bg-crimson-soft/70 px-2.5 py-1.5 text-[11px] text-crimson-text">
-          Generated items were rejected because quote/citation validation failed. Retained source
-          excerpts are shown verbatim below.
+      {statusMeta.note && !useDeck && (
+        <p
+          className={`rounded border px-2.5 py-1.5 text-[11px] ${
+            answer.status === 'invalid_response'
+              ? 'border-crimson-border bg-crimson-soft/70 text-crimson-text'
+              : answer.status === 'unavailable' || answer.status === 'insufficient'
+                ? 'border-border-subtle bg-surface text-slate-meta'
+                : 'border-amber-border bg-amber-soft/60 text-amber-text'
+          }`}
+        >
+          {statusMeta.note}
         </p>
       )}
 
@@ -213,9 +260,9 @@ function AnswerCard({
       ) : (answer.items ?? []).length === 0 ? (
         <p className="text-slate-meta">
           {answer.status === 'insufficient'
-            ? 'Insufficient course excerpts matched this query.'
+            ? 'Try broader keywords or check that the relevant notes are indexed.'
             : answer.status === 'unavailable'
-              ? 'Generation provider is disabled or unavailable. Returned excerpts are shown below.'
+              ? 'Use a local model to generate answers, or read the matched excerpts below.'
               : 'No structured items returned.'}
         </p>
       ) : (
@@ -448,25 +495,30 @@ export function AiTutorView({
       </div>
 
       {aiStatus && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border-subtle bg-surface px-4 py-2.5 text-[11px] font-mono">
-          <span className="font-sans font-semibold text-navy-muted">Provider:</span>
-          <span className="rounded-full bg-subtle px-2 py-0.5 text-navy">{aiStatus.provider}</span>
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border-subtle bg-surface px-4 py-2.5 text-[11px]">
+          <span className="font-semibold text-navy-muted">Assistant mode:</span>
+          {aiStatus.private_generation ? (
+            <span className="rounded-full border border-emerald-border bg-emerald-soft px-2.5 py-0.5 font-semibold text-emerald-text">
+              Local AI ({aiStatus.provider})
+              {aiStatus.local_available === false ? ' — offline' : ''}
+            </span>
+          ) : (
+            <span className="rounded-full border border-amber-border bg-amber-soft px-2.5 py-0.5 font-semibold text-amber-text">
+              {aiStatus.provider === 'disabled'
+                ? 'Extractive fallback only (no AI model configured)'
+                : `Private AI off (${aiStatus.provider} unavailable for course notes)`}
+            </span>
+          )}
           <span
             className={`rounded-full px-2 py-0.5 ${
               aiStatus.dense ? 'bg-emerald-soft text-emerald-text' : 'bg-subtle text-slate-meta'
             }`}
           >
-            dense (MiniLM): {aiStatus.dense ? 'ready' : 'off'}
+            {aiStatus.dense ? 'Smart search ready' : 'Keyword search only'}
           </span>
-          <span className="rounded-full bg-subtle px-2 py-0.5 text-navy-muted">
-            reranker: {aiStatus.reranker ? 'ready' : 'off'}
-          </span>
-          <span className="rounded-full bg-subtle px-2 py-0.5 text-navy-muted">
-            generation: {aiStatus.private_generation ? 'enabled' : 'disabled (extractive only)'}
-          </span>
-          {aiStatus.local_available !== null && (
+          {aiStatus.reranker && (
             <span className="rounded-full bg-subtle px-2 py-0.5 text-navy-muted">
-              ollama local: {aiStatus.local_available ? 'reachable' : 'offline'}
+              Reranking ready
             </span>
           )}
         </div>
@@ -535,9 +587,9 @@ export function AiTutorView({
                 onChange={(e) => setSearchMode(e.target.value as SearchMode)}
                 className="rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-xs text-navy"
               >
-                <option value="bm25">BM25</option>
-                <option value="dense">Dense (MiniLM)</option>
-                <option value="hybrid">Hybrid (RRF)</option>
+                <option value="bm25">Keyword (exact)</option>
+                <option value="dense">Meaning-based</option>
+                <option value="hybrid">Hybrid (recommended)</option>
               </select>
             )}
           </div>
@@ -583,7 +635,7 @@ export function AiTutorView({
                 >
                   {TUTOR_TASKS.map((t) => (
                     <option key={t} value={t}>
-                      {TASK_CATEGORY_META[t].group}: {t}
+                      {TASK_CATEGORY_META[t].label}
                     </option>
                   ))}
                 </select>

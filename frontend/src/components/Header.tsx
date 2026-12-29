@@ -89,7 +89,7 @@ export function Header({
                   Academic Recovery
                 </span>
                 <span className="hidden sm:inline-flex items-center rounded-full border border-teal-border bg-teal-soft px-2 py-0.5 text-[11px] font-medium text-teal-dark">
-                  Local · :8002
+                  Local workspace
                 </span>
               </div>
               <p className="text-[11px] text-slate-meta truncate">
@@ -162,7 +162,7 @@ export function Header({
           </div>
         </div>
 
-        <nav className="flex gap-1 overflow-x-auto pb-2 thin-scroll" aria-label="Workspace views">
+        <nav className="flex flex-wrap md:flex-nowrap gap-1 md:overflow-x-auto pb-2 thin-scroll" aria-label="Workspace views">
           {TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;

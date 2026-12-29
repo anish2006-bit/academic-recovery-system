@@ -45,14 +45,16 @@ of exam performance or learning outcomes.
 5. repeats until the block budget is exhausted;
 6. marks topics as deferred if they remain incomplete.
 
-The greedy score is:
+For planned duration $M_t$ and already allocated duration $s_t$, the score for
+the next 15-minute block is:
 
 $$
-w_t(1-k_t)e^{-d_t/r_t}(1-e^{-15/r_t})
+w_t(1-k_t)e^{-s_t/M_t}(1-e^{-15/M_t})
 $$
 
-In the current implementation, `$r_t$` is $1 / minutes$. A topic is cleared after
-its scheduled duration or when input mastery is at least 0.8.
+This is the marginal change in the baseline gain curve, where the duration
+parameter $M_t$ also determines the decay scale. A topic is cleared after its
+scheduled duration or when input mastery is at least 0.8.
 
 Status: completed for the public baseline. It does not honor breaks, deadlines,
 availability flags, revision reserves, or previous allocation penalties. The
@@ -194,24 +196,66 @@ The graph service uses NetworkX to:
 - identify a path needed for selected targets;
 - combine stored edge explanations.
 
-Status: completed for graph validation and navigation. The graph remains
-partially dependent on manual topic entry and dependency definitions.
+### Concept discovery and prerequisite proposals
 
-## Retrieval
+The authenticated course-analysis route extracts candidate concepts from
+quality-filtered pages, syllabus headings and transcript cues. It filters
+common OCR noise and merges case-inconsistent labels. Prerequisite proposals
+come from adjacent recognized section headings or explicit language such as
+"requires", "depends on" and "builds on". Section-order proposals have lower
+confidence than explicit cues. Each proposed edge is checked by `graph.analyze`
+and rejected if it would make a cycle. Proposals require review before being
+accepted; discovery is heuristic and can miss or misname concepts.
 
-BM25-style document search ranks chunks using term frequency, inverse document
-frequency, and document length normalization.
+The graph service then provides validation and navigation: cycle detection,
+topological ordering, missing-name reporting, prerequisite closure, and paths
+to selected targets. Edges are stored as topic-name requirements, with optional
+edge explanations in a separate table.
 
-Dense retrieval encodes the query and each chunk and uses cosine-like dot
-products after normalized local embeddings. Hybrid retrieval applies reciprocal
-rank fusion:
+## PYQ analytics and assignment matching
+
+PYQ processing uses question-number patterns and OCR mark normalization, then
+infers a year from the document name or examination header. It reports parsed
+questions, mark coverage, topic similarity, frequency, known marks and a
+recency-weighted count. Where a single question group is unmarked and the
+remaining groups are complete, the remaining full-mark total may be assigned
+with an explicit inference warning. Unmatched or inconsistent papers retain a
+structured mismatch warning rather than silently claiming complete coverage.
+
+Assignment-to-exam connections compare extracted question text against prior
+questions and usable notes/transcript passages. Links require lexical overlap
+including at least one non-generic term; optional embeddings contribute to the
+score when configured. Source comparison searches requested categories and
+returns `insufficient` when the required source categories cannot be supported.
+These are review aids, not proof of shared learning objectives or predictions
+of exam appearance.
+
+## Retrieval and grounded tutoring
+
+BM25-style document search ranks quality-filtered passages using term frequency,
+inverse document frequency, and document-length normalization. Dense retrieval
+uses normalized local embeddings and dot-product similarity. Hybrid retrieval
+combines ranked results with reciprocal-rank fusion:
 
 $$
 S(d)=\sum_r \frac{1}{60+p_r(d)}
 $$
 
-Status: BM25 is completed. Dense and hybrid retrieval require optional local
-model files or environment configuration. Reranking is optional.
+Optional local cross-encoder reranking runs after retrieval. When course codes
+are detected, the tutoring retriever filters conflicting-course documents and
+fails closed on an ambiguous course-code tie.
+
+Tutoring context is limited to matching, usable evidence and filtered for
+prompt-injection-like text. Generated items must cite unique evidence IDs and
+include exact supporting quotes. Invalid citations or unsupported responses are
+rejected; no evidence produces an `insufficient` response. Without a local
+generation provider, the system returns extractive evidence. Ollama can provide
+local structured generation; Gemini is unavailable for private course prompts.
+
+Status: BM25 is available without model files. Dense search, hybrid search and
+reranking require optional local models or environment configuration. The
+retrieval benchmark is small and synthetic; it does not demonstrate course
+coverage or answer correctness.
 
 ## OCR
 

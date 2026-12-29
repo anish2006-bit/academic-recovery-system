@@ -1,9 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, extractPdfPages, requestStudyPlan } from '../lib/api';
+import {
+  ApiError,
+  extractPdfPages,
+  requestStudyPlan,
+  setAuthToken,
+  setOnUnauthorized,
+} from '../lib/api';
 
 describe('API client error handling', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    setAuthToken(null);
+    setOnUnauthorized(null);
   });
 
   it('parses FastAPI 422 cyclic prerequisite errors into actionable guidance', async () => {
@@ -32,7 +40,8 @@ describe('API client error handling', () => {
     });
   });
 
-  it('sends raw application/pdf bytes to /api/pages', async () => {
+  it('sends raw application/pdf bytes and active bearer token to /api/pages', async () => {
+    setAuthToken('t'.repeat(43));
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(JSON.stringify([{ page: 1, text: 'Hello syllabus' }]), {
         status: 200,
@@ -51,6 +60,41 @@ describe('API client error handling', () => {
     );
     const headers = fetchMock.mock.calls[0][1]?.headers as Headers;
     expect(headers.get('Content-Type')).toBe('application/pdf');
+    expect(headers.get('Authorization')).toBe(`Bearer ${'t'.repeat(43)}`);
+  });
+
+  it('handles 401 and 403 responses from /api/pages gracefully', async () => {
+    const onUnauthorized = vi.fn();
+    setOnUnauthorized(onUnauthorized);
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: 'Login required' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: 'Forbidden resource' }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+
+    await expect(extractPdfPages(new Uint8Array([37]))).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 401,
+      kind: 'unauthorized',
+      message: 'Login required',
+    });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+
+    await expect(extractPdfPages(new Uint8Array([37]))).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 403,
+      kind: 'forbidden',
+      message: 'Forbidden resource',
+    });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 
   it('maps proxy 502 responses to offline ApiError', async () => {

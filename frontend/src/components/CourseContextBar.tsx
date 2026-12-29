@@ -95,7 +95,7 @@ export function CourseContextBar({
             value={studentId}
             onChange={(e) => onStudentIdChange(e.target.value)}
             placeholder="student-1"
-            className="w-32 sm:w-40 rounded-lg border border-border-subtle bg-canvas px-2.5 py-1 font-mono text-xs text-navy focus:border-teal focus:bg-surface"
+            className="w-40 sm:w-44 rounded-lg border border-border-subtle bg-canvas px-2.5 py-1 font-mono text-xs text-navy focus:border-teal focus:bg-surface"
           />
           <datalist id="saved-student-profiles">
             {students.map((id) => (

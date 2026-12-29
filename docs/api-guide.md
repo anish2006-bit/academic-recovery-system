@@ -57,7 +57,9 @@ inside a course are labels managed by that account, not separate login accounts.
 |---|---|---|
 | GET | `/api/health` | Liveness response |
 | POST | `/api/plan` | Stateless baseline greedy plan |
-| POST | `/api/pages?ocr=false` | Extract text from a raw PDF |
+
+`/api/health`, registration, login and `/api/plan` are public. PDF preview and
+course operations are authenticated.
 
 The `/api/plan` request uses topic weights, initial mastery, planned duration,
 and prerequisite names:
@@ -86,11 +88,13 @@ and prerequisite names:
 
 The response includes 15-minute sessions, unused minutes, and deferred topics.
 
-Upload a PDF as raw `application/pdf` bytes:
+Preview a PDF as raw `application/pdf` bytes. This route requires a bearer token
+but does not persist the document:
 
 ```http
 POST /api/pages?ocr=true
 Content-Type: application/pdf
+Authorization: Bearer <token>
 
 <PDF bytes>
 ```
@@ -119,6 +123,9 @@ Course settings can include an exam timestamp and a daily minute budget.
 | GET | `/api/courses/{course}/documents/{document}/pages` | Read stored pages and chunks |
 | GET | `/api/courses/{course}/search` | BM25 or semantic search |
 | POST | `/api/courses/{course}/ai/search` | Advanced retrieval with filters |
+| POST | `/api/courses/{course}/reanalyse` | Analyze quality, concepts, graph suggestions, PYQs and assignment links |
+| POST | `/api/courses/{course}/auto-plan` | Build and persist targets from course analysis |
+| POST | `/api/courses/{course}/compare-sources` | Compare selected source categories |
 
 The basic search endpoint accepts `q`, `k`, and `hybrid` query parameters.
 Hybrid retrieval needs a configured local dense encoder.
@@ -138,7 +145,14 @@ backend as LaTeX.
 | GET/PATCH/DELETE | `/api/courses/{course}/graph/{topic}` | Read, rename/update, or remove topic |
 
 The graph response includes nodes, edges, topological order, missing names,
-prerequisite closure, target path, and optional edge explanations.
+prerequisite closure, target path, and optional edge explanations. Reanalysis
+proposes edges from section order and explicit dependency cues; suggestions are
+acyclicity-checked and must be reviewed before acceptance. `save_topics` saves
+reviewed topics and accepted edges.
+
+The reanalysis report also includes PYQ extraction coverage, mark/year
+observations and heuristic assignment-to-exam connections. OCR gaps may result
+in inferred marks or mismatch warnings. These outputs are not exam predictions.
 
 ## Mastery and diagnostics
 
@@ -242,7 +256,7 @@ updates can return a 409 conflict requesting reload and retry.
 
 ## OpenAPI refresh
 
-After changing backend schemas, refresh `openapi.json` and
-`backend/openapi.generated.json` together and verify that they match. Keep
+After changing backend schemas, regenerate the canonical root `openapi.json`
+from `backend.main.app` and verify it against the application schema. Keep
 credentials, uploaded PDF bytes, transcripts, and local model paths out of
 committed API examples.

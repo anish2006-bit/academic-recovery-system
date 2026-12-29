@@ -1,15 +1,16 @@
-﻿import json, os, subprocess
+﻿import json, os, subprocess, sys
 from pathlib import Path
 from fastapi import HTTPException
 
 
 def recognize(
-    pdf: Path, pages: list[int], *, long_edge: int = 2400
+    pdf: Path, pages: list[int], *, long_edge: int = 2400, reading_order: bool = False
 ) -> dict[int, str | None]:
     if not pages:
         return {}
-    if os.name != "nt":
+    if sys.platform != "win32":
         raise HTTPException(503, "Windows OCR is unavailable")
+    pdf = pdf.resolve()
     executable = (
         Path(os.environ["SystemRoot"])
         / "System32/WindowsPowerShell/v1.0/powershell.exe"
@@ -27,6 +28,8 @@ def recognize(
         "-Pages",
         ",".join(map(str, pages)),
     ]
+    if reading_order:
+        command.append("-ReadingOrder")
     try:
         process = subprocess.run(
             command,

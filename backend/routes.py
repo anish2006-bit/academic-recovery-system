@@ -134,7 +134,7 @@ def upload(
     existing = documents.find_duplicate(s, c, pdf.digest)
     if existing and (not ocr or all(text.strip() for text in existing.pages)):
         return view(existing, duplicate=True)
-    pages = extract_pages(pdf, ocr=ocr)
+    pages = extract_pages(pdf, ocr=ocr, kind=kind)
     if not any(page.text.strip() for page in pages):
         if not ocr:
             raise HTTPException(
@@ -269,11 +269,12 @@ def history(
     years: list[int] | None = Query(None),
     pattern: Literal["standard", "parenthesized", "numbered"] = "standard",
 ) -> pyq.History:
+    from .rag import course_scoped_documents
     return pyq.analyze(
         [
             d
-            for d in resources(s, c)
-            if d.kind == "exam" and (years is None or d.year in years)
+            for d in course_scoped_documents(resources(s, c))
+            if d.kind == "exam" and (years is None or pyq.infer_year(d) in years)
         ],
         [t.name for t in topics(s, c)],
         pattern=pyq.PATTERNS[pattern],

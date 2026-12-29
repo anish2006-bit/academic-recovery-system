@@ -55,8 +55,8 @@ export function AuthPanel({
   };
 
   return (
-    <div className="mx-auto max-w-md space-y-5 py-4">
-      <div className="rounded-2xl border border-border-subtle bg-surface p-6 shadow-[var(--shadow-card)] space-y-5">
+    <div className="mx-auto max-w-md space-y-3.5 py-2">
+      <div className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-[var(--shadow-card)] space-y-4">
         <div className="space-y-1.5 text-center">
           <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-navy text-canvas">
             <KeyRound className="h-5 w-5 text-[#5EEAD4]" />
@@ -65,7 +65,9 @@ export function AuthPanel({
             {mode === 'login' ? 'Sign In to Your Workspace' : 'Create Local Account'}
           </h1>
           <p className="text-xs text-slate-meta leading-relaxed">
-            Sign in to access your private courses, documents and plans. Sessions last up to 8 hours.
+            {mode === 'login'
+              ? 'Sign in to access your private courses, documents, and study plans. Sessions last up to 8 hours.'
+              : 'Create a local account to save your private courses, documents, and study plans.'}
           </p>
         </div>
 
@@ -183,9 +185,8 @@ export function AuthPanel({
         <div className="flex items-start gap-2 rounded-xl bg-canvas border border-border-subtle px-3 py-2.5 text-[11px] text-slate-meta">
           <ShieldCheck className="h-4 w-4 shrink-0 text-teal mt-0.5" />
           <p className="leading-relaxed">
-            Pre-cutover courses are not automatically assigned to any account. A local
-            administrator can assign verified ownership with{' '}
-            <span className="font-mono">python -m backend.assign_course &lt;id&gt; &lt;user&gt;</span>.
+            Older unassigned courses stay private until a local administrator links them to an
+            account.
           </p>
         </div>
       </div>

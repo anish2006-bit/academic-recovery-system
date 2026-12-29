@@ -68,7 +68,12 @@ class Upload:
 async def receive(
     request: Request, x_pdf_job: Annotated[UUID4 | None, Header()] = None
 ) -> AsyncIterator[Upload]:
-    length = int(request.headers.get("content-length", "0"))
+    try:
+        length = int(request.headers.get("content-length", "0"))
+    except ValueError as exc:
+        raise HTTPException(400, "Invalid Content-Length header.") from exc
+    if length < 0:
+        raise HTTPException(400, "Invalid Content-Length header.")
     if length > MAX_BYTES:
         raise HTTPException(413, "PDF exceeds 100 MB. Split the document locally.")
     if x_pdf_job in active:
@@ -121,14 +126,48 @@ def scan_with_caption(page: PageObject, text: str) -> bool:
     return contents is not None and len(contents.get_data()) >= 64_000
 
 
-def extract_pages(pdf: bytes | Upload, ocr: bool = True) -> list[Page]:
+def retry_scans(
+    path: Path, results: dict[int, str | None], kind: str | None, budget: int
+) -> int:
+    """Spend a bounded second pass only on damaged scans. Keep the first on failure."""
+    from . import documents, reprocess
+
+    grouped: dict[str, list[int]] = {}
+    for n, text in results.items():
+        if not budget:
+            break
+        if not text or not text.strip():
+            continue
+        category = kind or documents.classify(text[:1200])
+        if reprocess.needs_review(text, category):
+            grouped.setdefault(category, []).append(n)
+            budget -= 1
+    for category, numbers in grouped.items():
+        try:
+            retry = recognize(
+                path, numbers, long_edge=3200, reading_order=category == "exam"
+            )
+        except HTTPException:
+            continue
+        for n in numbers:
+            if retry.get(n):
+                results[n] = (
+                    reprocess.improved_scan(results[n], retry[n], category)
+                    or results[n]
+                )
+    return budget
+
+
+def extract_pages(
+    pdf: bytes | Upload, ocr: bool = True, *, kind: str | None = None
+) -> list[Page]:
     if isinstance(pdf, bytes):
         if len(pdf) > MAX_BYTES:
             raise HTTPException(413, "PDF exceeds 100 MB.")
         with TemporaryDirectory() as folder:
             upload = Upload(Path(folder) / "input.pdf", None)
             upload.path.write_bytes(pdf)
-            return extract_pages(upload, ocr)
+            return extract_pages(upload, ocr, kind=kind)
 
     pages: list[Page] = []
     candidates: list[int] = []
@@ -181,11 +220,13 @@ def extract_pages(pdf: bytes | Upload, ocr: bool = True) -> list[Page]:
             pdf.report("Reading pages", number, count)
 
     if ocr and candidates:
+        retry_budget = 4
         for start in range(0, len(candidates), OCR_BATCH):
             batch = candidates[start : start + OCR_BATCH]
             pdf.report("Local OCR", start, len(candidates))
             try:
                 results = recognize(pdf.path, batch)
+                retry_budget = retry_scans(pdf.path, results, kind, retry_budget)
             except HTTPException as exc:
                 for number in batch:
                     pages[number - 1].warning = str(exc.detail)
@@ -227,6 +268,16 @@ def extract_pages(pdf: bytes | Upload, ocr: bool = True) -> list[Page]:
                     result.ocr = True
                     pdf.ocr_pages.append(number)
             pdf.report("Local OCR", start + len(batch), len(candidates))
+    from .quality import assess
+
+    for page in pages:
+        check = assess(page.text)
+        if check.reason in {"check equation layout", "damaged equation glyphs"} or (
+            page.ocr and not check.usable
+        ):
+            message = f"Page {page.page}: {check.reason}. Verify against the original."
+            page.warning = message if not page.warning else page.warning + " " + message
+            pdf.warnings.append(message)
     return pages
 
 

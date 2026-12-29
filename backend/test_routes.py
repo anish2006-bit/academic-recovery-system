@@ -148,7 +148,7 @@ class Routes(TestCase):
         import json
 
         spec = json.loads(
-            Path(__file__).with_name("openapi.generated.json").read_text()
+            (Path(__file__).resolve().parents[1] / "openapi.json").read_text()
         )
         self.assertEqual(app.openapi(), spec)
         self.assertEqual(self.client.get("/api/ai/status").status_code, 200)

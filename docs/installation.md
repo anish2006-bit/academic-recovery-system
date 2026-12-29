@@ -2,9 +2,11 @@
 
 ## Supported baseline
 
-The documented baseline is Windows with Python 3.12 and Node.js for the frontend.
-The backend can run with the packages in `backend/requirements.txt`. Advanced
-features use additional optional requirements.
+The baseline instructions target Windows, Python 3.12 and Node.js 22. The
+repository CI currently tests Python 3.13. The backend requirements are
+version-ranged rather than fully locked; use the checked-in frontend lockfile
+for repeatable Node dependency installation. Advanced features use separate
+optional requirements.
 
 Use an existing virtual environment if one is already active. Do not install
 packages or modify environments while backend, frontend, or evaluation processes
@@ -83,10 +85,10 @@ The frontend is independent of backend setup:
 
 ```powershell
 cd frontend
-npm.cmd install
+npm.cmd ci
 npm.cmd run dev
 npm.cmd run typecheck
-npm.cmd test
+npm.cmd test -- --run
 npm.cmd run build
 ```
 
@@ -94,9 +96,6 @@ The Vite development server listens on `127.0.0.1:5173` and proxies `/api`
 requests to `http://127.0.0.1:8002`. The frontend README also documents this
 connection. If the backend uses port 8000, update the Vite proxy in
 `frontend/vite.config.ts` and coordinate the change with the frontend developer.
-
-Do not use `npm.cmd install` while frontend dependencies or an active server
-are being modified outside this setup step.
 
 ## Database
 
@@ -173,13 +172,36 @@ requires verifying the local model and runtime.
 
 ## Optional providers
 
-Provider configuration is read through environment variables. Do not print,
-commit, or document credential values. The provider implementation distinguishes:
+Provider configuration is read from allowlisted process environment variables;
+the backend may also load allowed settings from `backend/.env`, with existing
+process values taking precedence. Do not print, commit, or document credential
+values. Cloud generation is disabled unless explicitly enabled. The provider
+implementation distinguishes:
 
 - disabled provider;
-- local/private Ollama when available;
+- local Ollama when the requested model is present on the loopback service;
 - optional remote provider configuration;
 - opt-in public tutoring.
+
+### Local Ollama
+
+Install Ollama separately and download a model before starting the backend. The
+example below selects a small local model; model availability, memory use,
+generation quality and latency depend on the machine. Keep Ollama bound to
+loopback and configure its service for local-only operation. Ollama must be
+running at `127.0.0.1:11434`; the backend checks that the requested model is
+available before using it.
+
+```powershell
+ollama pull qwen2.5:1.5b
+$env:AI_PROVIDER = "ollama"
+$env:OLLAMA_MODEL = "qwen2.5:1.5b"
+```
+
+Start the backend from the same PowerShell session so it inherits these
+settings. `GET /api/ai/status?probe=true` checks local provider availability.
+Treat generated explanations and arithmetic as unverified. For Gemini setup
+and its public-only consent boundary, see [provider setup](../backend/PROVIDER_SETUP.md).
 
 Live provider calls are not required for baseline tests or planning.
 
@@ -195,34 +217,38 @@ Workflow details and restrictions are documented in `backend/n8n/README.md`.
 ## OpenAPI contract
 
 After backend schema changes, generate the contract from `backend.main.app`.
-Keep `openapi.json` and `backend/openapi.generated.json` synchronized according
-to the repository workflow:
+The root `openapi.json` is the canonical generated contract:
 
 ```powershell
-python -c "import json; from backend.main import app; print(json.dumps(app.openapi(), indent=2))"
+python -c "import json; from pathlib import Path; from backend.main import app; Path('openapi.json').write_text(json.dumps(app.openapi(), indent=2, ensure_ascii=False) + '\n', encoding='utf-8')"
 ```
 
 Do not expose or commit environment secrets when sharing API documentation.
 
 ## Verification
 
-Baseline:
+Run the backend CI checks from the repository root. `pytest` is installed
+separately because it is not part of the application requirements:
 
 ```powershell
-.venv\Scripts\python.exe -m unittest discover -v
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+.\.venv\Scripts\python.exe -m pip install pytest
+.\.venv\Scripts\python.exe -m pytest -v
 ```
 
-Advanced:
-
-```powershell
-.venv\advanced\Scripts\python.exe -m unittest discover -s backend -t . -v
-```
-
-Frontend:
+Run the frontend checks using the lockfile, then the n8n workflow tests:
 
 ```powershell
 cd frontend
+npm.cmd ci
+npm.cmd test -- --run
 npm.cmd run typecheck
-npm.cmd test
 npm.cmd run build
+cd ..
+node backend\n8n\workflows.test.mjs
 ```
+
+The GitHub Actions workflow runs backend tests on Python 3.13 and frontend
+checks on Node 22. The backend requirements use version ranges and no Python
+lockfile is checked in, so a fresh install may resolve newer compatible
+packages. Report environment and dependency versions with benchmark timings.

@@ -1,6 +1,7 @@
 ﻿import html, json, os, re
 from hashlib import sha256
 from urllib.parse import urlsplit, parse_qs
+from typing import NamedTuple
 import httpx
 from fastapi import APIRouter, Body, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
@@ -13,6 +14,11 @@ from .retrieval import Hit
 
 router = APIRouter(prefix="/api" + root + "/lectures", tags=["Lectures"])
 STAMP = r"(?:(?:\d{1,3}):)?[0-5]?\d:[0-5]\d(?:[.,]\d{1,3})?"
+
+
+class YouTubeReference(NamedTuple):
+    video_id: str
+    start_seconds: float | None
 
 
 class Segment(BaseModel):
@@ -29,7 +35,7 @@ class Segment(BaseModel):
         return self
 
 
-def youtube_id(url: str) -> str:
+def youtube_id(url: str) -> YouTubeReference:
     parsed = urlsplit(url)
     parts = parsed.path.strip("/").split("/")
     candidate = ""
@@ -47,7 +53,21 @@ def youtube_id(url: str) -> str:
             candidate = parts[1]
     if not re.fullmatch(r"[a-zA-Z0-9_-]{11}", candidate):
         raise HTTPException(422, "Use an HTTPS YouTube lecture URL")
-    return candidate
+    raw_start = parse_qs(parsed.query).get("t", [None])[0]
+    start = youtube_timestamp(raw_start) if raw_start else None
+    return YouTubeReference(candidate, start)
+
+
+def youtube_timestamp(value: str) -> float | None:
+    if re.fullmatch(r"\d+(?:\.\d+)?s?", value):
+        return float(value.removesuffix("s"))
+    if re.fullmatch(r"\d{1,3}:\d{1,2}(?::\d{1,2})?", value):
+        return seconds(value)
+    if re.fullmatch(r"(?:\d+h)?(?:\d+m)?(?:\d+s)?", value) and value:
+        parts = {unit: int(number) for number, unit in re.findall(r"(\d+)([hms])", value)}
+        if "".join(f"{number}{unit}" for unit, number in sorted(parts.items())):
+            return float(parts.get("h", 0) * 3600 + parts.get("m", 0) * 60 + parts.get("s", 0))
+    raise HTTPException(422, "Invalid YouTube start time")
 
 
 def seconds(stamp: str) -> float:
@@ -62,16 +82,17 @@ def parse_transcript(text: str) -> list[Segment]:
         raise HTTPException(413, "Transcript exceeds two million characters")
     segments = []
     text = text.lstrip("\ufeff").replace("\r", "").strip()
-    if "-->" in text:
+    cue_pattern = re.compile(
+        rf"^[ \t]*({STAMP})[ \t]+-->[ \t]+({STAMP})(?:[ \t]+.*)?$",
+        re.M,
+    )
+    if cue_pattern.search(text):
         for block in re.split(r"\n[ \t]*\n", text):
-            if "-->" not in block:
+            cue = cue_pattern.search(block)
+            if not cue:
                 continue
-            header, _, body = block.partition("-->")
-            start = header.strip().splitlines()[-1]
-            end, _, words = body.strip().partition("\n")
-            end = end.split(" ")[0]
-            if not all(re.fullmatch(STAMP, stamp) for stamp in [start, end]):
-                raise ValueError("Invalid subtitle timestamp")
+            start, end = cue.groups()
+            words = block[cue.end() :].strip()
             clean = html.unescape(re.sub("<[^>]*>", "", words)).strip()
             if clean:
                 segments.append(
@@ -85,7 +106,7 @@ def parse_transcript(text: str) -> list[Segment]:
         for line in text.splitlines():
             if not line.strip():
                 continue
-            match = re.fullmatch(rf"\[?({STAMP})\]?\s+(.+)", line.strip())
+            match = re.fullmatch(rf"[\[(]?({STAMP})[\])]?[\s]+(.+)", line.strip())
             segments.append(
                 Segment(start_seconds=seconds(match[1]), text=match[2])
                 if match
@@ -95,7 +116,12 @@ def parse_transcript(text: str) -> list[Segment]:
 
 
 def store(
-    s: Session, c: int, source: str, segments: list[Segment], video: str | None = None
+    s: Session,
+    c: int,
+    source: str,
+    segments: list[Segment],
+    video: str | None = None,
+    offset_seconds: float | None = None,
 ) -> DocumentView:
     if not segments or len(segments) > 10000:
         raise ValueError("Provide between 1 and 10000 transcript segments")
@@ -113,7 +139,13 @@ def store(
                     page=i,
                     start=start,
                     text=" ".join(words[start : start + 180]),
-                    start_seconds=segment.start_seconds,
+                    start_seconds=(
+                        offset_seconds
+                        if i == 1
+                        and segment.start_seconds is None
+                        and offset_seconds is not None
+                        else segment.start_seconds
+                    ),
                     end_seconds=segment.end_seconds,
                     video_id=video,
                     transcript=True,
@@ -149,7 +181,15 @@ def upload(
     text: str = Body(media_type="text/plain"),
     url: str | None = Query(None, max_length=500),
 ) -> DocumentView:
-    return store(s, c, source, parse_transcript(text), youtube_id(url) if url else None)
+    link = youtube_id(url) if url else None
+    return store(
+        s,
+        c,
+        source,
+        parse_transcript(text),
+        link.video_id if link else None,
+        link.start_seconds if link else None,
+    )
 
 
 def fetch_caption(video: str, token: str, language: str) -> str:
@@ -188,7 +228,7 @@ class YouTube(BaseModel):
 
 @router.post("/youtube")
 def youtube(c: Course, s: DB, body: YouTube) -> DocumentView:
-    video = youtube_id(body.url)
+    link = youtube_id(body.url)
     token = os.getenv("YOUTUBE_CAPTION_TOKEN")
     if not token or os.getenv("YOUTUBE_ACCOUNT_ID") != str(s.info["account_id"]):
         raise HTTPException(503, "Caption access unavailable. Use a manual transcript.")
@@ -196,8 +236,9 @@ def youtube(c: Course, s: DB, body: YouTube) -> DocumentView:
         s,
         c,
         body.source,
-        parse_transcript(fetch_caption(video, token, body.language)),
-        video,
+        parse_transcript(fetch_caption(link.video_id, token, body.language)),
+        link.video_id,
+        link.start_seconds,
     )
 
 

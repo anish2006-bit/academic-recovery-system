@@ -20,7 +20,7 @@ Recent backend commits, newest first
 
 The advanced environment passed 60 tests in 50.530 seconds, including Windows OCR and API isolation. Run .venv\advanced\Scripts\python.exe -m unittest discover -s backend -t . -v from the root with ALLOW_CLOUD=0. The sandbox stalled at TestClient startup. The successful run was outside it. All four Node tests passed with simulated agenda data using node --test backend/n8n/workflows.test.mjs.
 
-Root openapi.json generated from backend.main.app matches backend/openapi.generated.json byte for byte. See FINAL_FRONTEND_HANDOFF.md and n8n/README.md. Frontend and running servers remain independent.
+Root openapi.json is the canonical contract generated from backend.main.app. See FINAL_FRONTEND_HANDOFF.md and n8n/README.md. Frontend and running servers remain independent.
 
 ## Remaining live checks
 

@@ -30,10 +30,22 @@ def vocabulary() -> set[str]:
         return set()
 
 
+def damaged_math(text: str) -> bool:
+    """Look for broken glyphs near equations, not normal LaTeX or operators."""
+    for line in text.splitlines():
+        if not re.search(r"[=<>]|[\u2200-\u22ff]|\\(?:frac|sum|int)\b", line):
+            continue
+        if re.search(r"\(cid:\d+\)|[\ufffd\ue000-\uf8ff]|\?{3,}|[@#$%]{4,}", line):
+            return True
+    return False
+
+
 def assess(text: str) -> Quality:
     t = text.strip()
     if not t:
         return Quality(usable=False, score=0, reason="empty")
+    if damaged_math(t):
+        return Quality(usable=False, score=0.1, reason="damaged equation glyphs")
     bad = len(re.findall(r"[\ufffd\x00-\x08\x0b\x0e-\x1f]|\(cid:\d+\)|Ã.|â€", t))
     if bad and (bad >= 3 or bad * 50 >= len(t)):
         return Quality(usable=False, score=0, reason="encoding damage")
@@ -62,10 +74,15 @@ def assess(text: str) -> Quality:
         )
     score = round(0.55 * familiar + 0.45 * min(density / 0.72, 1), 3)
     usable = density >= 0.38 and familiar >= 0.54 and score >= 0.58
+    flattened = re.search(r"=\s*[^=\n]{0,60}[a-zA-Z]\d{2}[a-zA-Z]", t)
     return Quality(
         usable=usable,
         score=score,
-        reason="readable" if usable else "fragmented or unfamiliar text",
+        reason=(
+            ("check equation layout" if flattened else "readable")
+            if usable
+            else "fragmented or unfamiliar text"
+        ),
     )
 
 

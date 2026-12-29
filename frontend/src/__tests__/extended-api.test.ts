@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   aiSearchCourseDocuments,
+  autoPlanCourse,
   compareCoursePlans,
+  compareCourseSources,
   deleteCourseDocument,
   fetchPyqHistory,
   gradeDiagnosticQuestion,
   patchCourse,
   patchCourseTopic,
+  reanalyseCourse,
 } from '../lib/api';
 
 describe('extended course and AI API contracts', () => {
@@ -141,5 +144,74 @@ describe('extended course and AI API contracts', () => {
 
     await aiSearchCourseDocuments(1, { text: 'force', mode: 'hybrid', kind: 'exam', year: 2024 });
     expect(fetchMock.mock.calls[4][0]).toBe('/api/courses/1/ai/search');
+  });
+
+  it('calls reanalyse, auto-plan, and compare-sources endpoints cleanly', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            checks: [],
+            concepts: [],
+            graph: { nodes: [], edges: [], order: [], missing: [], closure: {}, path: [] },
+            suggestions: [],
+            history: {
+              coverage: [],
+              questions: [],
+              frequency: {},
+              known_marks: {},
+              weighted_counts: {},
+              papers: 0,
+              missing_marks: 0,
+              missing_year: 0,
+              unmatched: 0,
+              warning: 'Sample',
+            },
+            connections: [],
+            targets: [],
+            mastery_known: [],
+            method: 'TF-IDF',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            plan_id: 7,
+            elapsed: 0,
+            remaining: 120,
+            before: [],
+            after: [],
+            completed: [],
+            event: null,
+            allocation: { sessions: [], utility: 12.5, deferred: {}, unused: 15, disruption: 0 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ status: 'supported', hits: [], missing: [] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+
+    const report = await reanalyseCourse(3, { student: 'alice', limit: 20, save_topics: false });
+    expect(report.method).toBe('TF-IDF');
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/courses/3/reanalyse');
+
+    const plan = await autoPlanCourse(3, {
+      student: 'alice',
+      available_minutes: 120,
+      algorithm: 'marginal',
+    });
+    expect(plan.plan_id).toBe(7);
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/courses/3/auto-plan');
+
+    const cmp = await compareCourseSources(3, { text: 'perturbation', mode: 'bm25', k: 5 });
+    expect(cmp.status).toBe('supported');
+    expect(fetchMock.mock.calls[2][0]).toBe('/api/courses/3/compare-sources');
   });
 });

@@ -4,8 +4,9 @@
 
 The repository includes synthetic simulations and small controlled evaluations.
 They measure retrieval ranking, OCR text preservation, scheduling constraints,
-runtime, and synthetic utility. They do not establish improved exam scores,
-student learning, or clinical or educational outcomes.
+runtime, and synthetic utility. The saved files do not record a complete hardware
+and dependency environment, so timings are machine-specific snapshots. They do
+not establish improved exam scores, student learning, or educational outcomes.
 
 ## Retrieval benchmark
 
@@ -19,12 +20,13 @@ are:
 | Dense MiniLM | 0.333 | 1.000 | 0.889 | 0.917 | 183.447 ms |
 | Hybrid | 0.278 | 0.833 | 0.833 | 0.833 | 198.601 ms |
 
-The dense result ranked the best relevant document first in the sample, but it
-also returned ranks of 3 in four stored rank fields. Runtime and ranking quality
-depend on the machine and model configuration.
+The dense result ranked the target first for ten queries and third for two.
+Runtime and ranking quality depend on the machine and model configuration.
 
-`ranks` in the result contains the 1-based rank or 0 for a miss. The dense result
-used ranks `[1,3,1,1,1,1,1,1,1,1,1,3]`; BM25 used
+The evaluation uses 12 synthetic one-passage documents and 12 paraphrased
+queries, each with one designated relevant document. `ranks` contains the
+1-based rank or 0 for a miss. The dense result used ranks
+`[1,3,1,1,1,1,1,1,1,1,1,3]`; BM25 used
 `[1,1,0,1,1,1,0,1,0,1,1,1]`; hybrid used
 `[1,1,0,1,1,1,0,1,1,1,1,1]`.
 
@@ -93,16 +95,19 @@ Relative utility against equal allocation in the study report:
 These relative gains are averages of the synthetic utility model. They do not
 measure actual student performance.
 
-The study report recorded zero constraint violations in 320 initial scenario
-summaries and 12 infeasible initial schedules for equal and priority. The
-recovery portion additionally recorded 12 infeasible revised schedules for
-each method.
+The scenario generator uses seed `9327`, 320 scenarios per method, topic counts
+of 5, 10, 20 and 50, and budgets of 60, 180, 360 and 600 minutes. The saved
+summary reports zero audited violations and zero initial infeasible schedules
+per method. Recovery reports 12 revised schedules marked infeasible per method;
+infeasible is reported separately from an audit violation. Timing is a saved
+single-environment measurement, not a latency guarantee.
 
 ## Smaller exact and CP-SAT comparison
 
-The reference data in `experiments/results/reference.csv` covers small scenarios
-with up to seven topics and budgets up to 180 minutes. Exact and CP-SAT methods
-matched on utility and reported zero audited errors in the saved rows.
+The reference data in `experiments/results/reference.csv` contains 80 rows for
+small scenarios with up to seven topics and budgets up to 180 minutes. Exact and
+CP-SAT methods matched on utility and reported zero audited errors in all saved
+rows. The CP-SAT rows were marked `OPTIMAL` in this run.
 
 The first CP-SAT reference case took 4159 ms in the saved run, while exact search
 took 1.586 ms. Later saved cases were generally faster but remain machine-

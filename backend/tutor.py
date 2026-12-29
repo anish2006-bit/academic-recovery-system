@@ -37,6 +37,33 @@ TASKS = {
     Mode.doubt: "Resolve the precise doubt using the evidence.",
     Mode.concepts: "Teach one concept with a comprehension check.",
 }
+EXTRACTIVE_SKIP = {
+    "about",
+    "after",
+    "again",
+    "being",
+    "between",
+    "could",
+    "down",
+    "first",
+    "given",
+    "have",
+    "into",
+    "other",
+    "should",
+    "their",
+    "there",
+    "these",
+    "those",
+    "through",
+    "under",
+    "using",
+    "where",
+    "which",
+    "while",
+    "write",
+}
+EXTRACTIVE_MATH = re.compile(r"[=^ˆλμσπΩ∑∫√→×±≤≥]")
 
 
 class Lesson(Ask):
@@ -86,19 +113,40 @@ def teach(
     result = answer(query, hits, provider, instruction, paired=paired)
     if result.status == "extractive" and paired:
         for i, hit in enumerate(hits[:5], 1):
-            words = list(re.finditer(r"\b\w{4,}\b", hit.text[:350]))
-            if not words:
+            sentences = re.split(r"(?<=[.!?])\s+|\n+", hit.text)
+            candidate = None
+            for sentence in sentences:
+                sentence = sentence.strip()
+                if 400 < len(sentence) <= 500:
+                    sentence = sentence[:401].rsplit(" ", 1)[0]
+                if not 8 <= len(sentence) <= 400 or EXTRACTIVE_MATH.search(sentence):
+                    continue
+                words = [
+                    word
+                    for word in re.finditer(r"\b[A-Za-z]{5,}\b", sentence)
+                    if word[0].casefold() not in EXTRACTIVE_SKIP
+                ]
+                if len(words) >= 2:
+                    candidate = (sentence, words)
+                    break
+            if candidate is None:
                 continue
+            sentence, words = candidate
             word = sorted(words, key=lambda m: len(m[0]))[
                 {"foundation": 0, "intermediate": len(words) // 2, "advanced": -1}[
                     difficulty
                 ]
             ]
             clue = word[0][0] + "…" if difficulty == "foundation" else "____"
-            text = hit.text[: word.start()] + clue + hit.text[word.end() : 350]
             result.items.append(
                 Item(
-                    content="Complete the passage: " + text, answer=word[0], sources=[i]
+                    content="Complete the passage: "
+                    + sentence[: word.start()]
+                    + clue
+                    + sentence[word.end() :],
+                    answer=word[0],
+                    quotes=[sentence],
+                    sources=[i],
                 )
             )
     next_step = (

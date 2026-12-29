@@ -14,6 +14,7 @@ from .lectures import router as lecture_router
 from .recordings import router as recording_router
 from .revision import router as revision_router
 from .calendar_export import router as calendar_router
+from .course_analysis import router as analysis_router
 
 app = FastAPI(title="Academic Recovery", version="0.1.0")
 
@@ -28,9 +29,12 @@ def plan(request: Request) -> Plan:
     return schedule(request)
 
 
-app.post("/api/pages", openapi_extra=PDF_BODY, response_model_exclude_defaults=True)(
-    preview
-)
+app.post(
+    "/api/pages",
+    openapi_extra=PDF_BODY,
+    response_model_exclude_defaults=True,
+    dependencies=[Depends(require_account)],
+)(preview)
 app.get("/api/pdf-progress")(progress)
 app.include_router(auth_router)
 for protected in (
@@ -41,6 +45,7 @@ for protected in (
     recording_router,
     revision_router,
     calendar_router,
+    analysis_router,
 ):
     app.include_router(protected, dependencies=[Depends(require_account)])
 

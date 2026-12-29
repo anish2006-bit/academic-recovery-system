@@ -39,8 +39,8 @@ def formula_lines(text: str) -> list[str]:
 
 def worked_product(text: str) -> str | None:
     formulas = {
-        "F=ma": ("mass", "kg", "acceleration", "m/s?", "N"),
-        "V=IR": ("current", "A", "resistance", "?", "V"),
+        "F=ma": ("mass", "kg", "acceleration", "m/s²", "N"),
+        "V=IR": ("current", "A", "resistance", "Ω", "V"),
         "p=mv": ("mass", "kg", "velocity", "m/s", "kg m/s"),
         "P=VI": ("voltage", "V", "current", "A", "W"),
     }
@@ -50,7 +50,7 @@ def worked_product(text: str) -> str | None:
         )
         if re.search(pattern, text):
             a, b = 3, 4
-            return f"Illustrative inputs for {equation}. Take {first} {a} {unit1} and {second} {b} {unit2}. Substitution gives {equation[0]} = {a} ? {b} = {a*b} {result_unit}."
+            return f"Illustrative inputs for {equation}. Take {first} {a} {unit1} and {second} {b} {unit2}. Substitution gives {equation[0]} = {a} × {b} = {a*b} {result_unit}."
     return None
 
 

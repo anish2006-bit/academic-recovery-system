@@ -1,141 +1,111 @@
 # Academic Recovery
 
-Academic Recovery is a local-first study planning and academic support application. It combines a FastAPI backend, a React and TypeScript frontend, SQLite persistence, prerequisite graphs, document retrieval, mastery estimates, schedule optimization, and optional local or cloud-assisted features.
+Academic Recovery is a local-first study planning and academic support project.
+It addresses a practical problem: students need to turn course material, prior
+exam questions, and missed study sessions into a manageable plan, while keeping
+their documents and learning records on their own machine by default. It is an
+engineering prototype, not a validated educational intervention.
 
-## Repository layout
+## System overview
 
-- `backend/`: FastAPI application and Python services.
-- `frontend/`: React 19, TypeScript, Vite, Tailwind CSS, and Vitest application.
-- `experiments/`: reproducible synthetic benchmarks and result artifacts.
-- `docs/`: architecture, installation, algorithm, evaluation, and API documentation.
-- `openapi.json`: generated API contract for the current backend.
-- `recovery.sqlite3`: local SQLite database created at runtime and excluded from Git.
+```mermaid
+flowchart LR
+    U[Student] --> UI[React and TypeScript UI]
+    UI -->|same-origin /api| API[FastAPI]
+    API --> AUTH[Authentication and course ownership]
+    API --> DOC[PDF extraction and local OCR]
+    API --> RET[BM25 and optional local embeddings]
+    API --> ANA[Graph, PYQ and assignment analysis]
+    API --> PLAN[Scheduling and recovery]
+    AUTH --> DB[(SQLite)]
+    DOC --> DB
+    RET --> TUTOR[Evidence-grounded tutoring]
+    TUTOR -. optional local generation .-> OL[Ollama on loopback]
+    ANA --> DB
+    PLAN --> DB
+```
 
-## Current status
+The backend is in `backend/`, the independent frontend in `frontend/`, synthetic
+experiments and saved results in `experiments/`, and user-facing references in
+`docs/`. The canonical generated API schema is [openapi.json](openapi.json).
+See [architecture](docs/architecture.md) for data flow and database relations.
 
-| Area | Status |
+## Capabilities and status
+
+| Area | Implementation status |
 |---|---|
-| Stateless study planner | Completed |
-| Windows PDF text extraction | Completed |
-| Optional Windows OCR | Optional on Windows. Check equations visually |
-| Account registration and bearer login | Completed for the local application |
-| Course, document, graph, plan, and mastery persistence | Completed |
-| Equal, priority, marginal, and DP allocation | Completed; experimental |
-| Exact and CP-SAT scheduling | Implemented with limits |
-| Adaptive recovery from missed sessions | Implemented |
-| BKT and Beta mastery estimates | Implemented; BKT not independently calibrated |
-| BM25 and optional local dense/hybrid retrieval | Completed or optional |
-| Multiple-choice diagnostics | Completed |
-| Lecture transcripts and YouTube transcript ingestion | Implemented; live caption access requires authorization |
-| Audio and video transcription | Optional Faster-Whisper with preinstalled local weights |
-| Revision notes and formula sheets | TeX downloads. PDF requires enabled offline Tectonic and cached assets |
-| Calendar | ICS snapshots and versioned agendas. Re-export after recovery |
-| Local n8n reminder workflows | Inactive local report templates. Notifications require a delivery node |
-| Public AI tutoring | Gemini for manually supplied public exercises with per-request consent |
-| Private local Ollama or local retrieval generation | Optional and environment-dependent |
-| Equation-to-LaTeX recognition | Unavailable |
-| Free-response grading and outcome calibration | No validated automatic free-response grading or outcome calibration |
-| Production identity, MFA, and administrative roles | Planned |
+| Accounts, course ownership, documents, mastery and plans | Implemented for the local application |
+| PDF text extraction and bounded uploads | Implemented; OCR is optional and Windows-only |
+| Topic discovery and prerequisite suggestions | Implemented as reviewable suggestions; not treated as ground truth |
+| Prior-year question analysis and assignment links | Implemented with heuristic extraction and explicit coverage warnings |
+| Planning, recovery, comparison and calendar export | Implemented; methods optimize a configurable model, not measured outcomes |
+| BM25 search and evidence-grounded answers | Implemented locally; abstains when evidence is insufficient |
+| Dense/hybrid retrieval, reranking and Ollama generation | Optional; require local model/runtime setup |
+| Public Gemini tutoring | Optional, explicitly consented, public-input path only |
+| Formula recognition and validated free-response grading | Not implemented |
+| Learning-outcome calibration, MFA and production administration | Future work |
 
-## Measured results
+## Technology choices
 
-The [scheduler simulation](experiments/results/study.json) ran equal, priority
-and marginal allocation on the same 320 synthetic scenarios. The 960 initial
-schedules had zero recorded constraint violations. This measures feasibility.
-It does not establish global optimality or improved student outcomes.
+| Technology | Role and reason |
+|---|---|
+| FastAPI, Pydantic 2 | Typed HTTP contracts and request validation |
+| SQLAlchemy 2, SQLite | Local relational persistence without a required database service |
+| NetworkX | DAG checks, topological order and prerequisite closure |
+| pypdf and Windows OCR | Native PDF text first; local OCR fallback for eligible pages |
+| BM25, optional ONNX MiniLM | Lexical retrieval works without model downloads; local dense search is opt-in |
+| React, TypeScript, Vite | Separate browser application with typed API integration |
+| OR-Tools CP-SAT, n8n | Optional constrained optimization and inactive local workflow templates |
 
-In the [12-query retrieval sample](experiments/results/retrieval.json),
-Recall@3 was 0.750 for BM25, 1.000 for dense MiniLM and 0.833 for hybrid.
-[Windows OCR](experiments/results/ocr_academic.json) matched three of six
-synthetic strings exactly. All three mathematical samples contained errors.
+## Evaluation snapshot
 
-## Quick start on Windows
+Saved experiments are synthetic or small controlled evaluations. The scheduler
+study covers 320 scenarios per method; marginal allocation averaged 9.661
+synthetic utility versus 8.439 for equal allocation, with zero audited
+constraint violations across the saved schedule and recovery evaluations. This
+is not a measure of student
+performance. In a 12-query retrieval sample, Recall@3 was 0.750 for BM25,
+1.000 for dense MiniLM and 0.833 for hybrid. The synthetic printed OCR check
+matched three of six strings exactly; each equation/symbol sample contained an
+error. Methodology and caveats are in [evaluation](docs/evaluation.md).
 
-For a new checkout follow [installation](docs/installation.md) first.
-With the advanced environment (tested on Python 3.13.5) and frontend
-dependencies installed, run from the repository root in PowerShell.
+## Windows development
+
+The baseline launcher uses Python 3.12 when available and starts the API on
+`127.0.0.1:8000`. The frontend development proxy targets the advanced API on
+`127.0.0.1:8002`; the two modes are documented separately. For dependencies,
+local Ollama setup and repeatable checks, follow [installation](docs/installation.md).
+
+The advanced launcher expects its environment and frontend dependencies to
+already exist:
 
 ```powershell
 .\start-advanced.cmd --check
 .\start-advanced.cmd
 ```
 
-Open http://127.0.0.1:5173. Vite proxies API requests to 127.0.0.1:8002.
-The launcher reuses compatible running services. It does not reinstall
-dependencies or reload settings in an existing process. The separate
-`start.cmd` bootstraps the baseline API on port 8000 for backend-only work.
+Open `http://127.0.0.1:5173` after startup. The launcher reuses compatible
+services and does not refresh the configuration of an already-running process.
 
-## Public Gemini exercises
+## Privacy and limitations
 
-Cloud generation defaults to off. Keep the key exclusively in the backend.
-For a confirmed free-tier project with billing disabled, follow
-[provider setup](backend/PROVIDER_SETUP.md) and restart the API on port 8002.
-Existing process variables take precedence over `backend/.env`. Missing
-provider, model, key or either opt-in flag can produce `unavailable`.
+Course and account routes require bearer authentication; `POST /api/pages` also
+requires authentication. The stateless `/api/plan` endpoint and health check
+are public. Passwords are PBKDF2-SHA256 hashed and bearer tokens are stored as
+SHA-256 fingerprints. PDF bytes are processed through temporary local files;
+course uploads persist extracted text and chunks in SQLite. Public Gemini
+tutoring is a separate consent-gated path; private course material is not sent
+to Gemini. Optional Ollama generation is intended for a local loopback model.
 
-Only the public exercise form can send the entered question and passage
-to Gemini after consent. Never enter private material there. Course tutoring
-uses local evidence and cannot fall back to Gemini.
-
-## API overview
-
-- `POST /api/plan`: stateless greedy 15-minute study plan.
-- `POST /api/pages`: stateless PDF text extraction.
-- `/api/auth/*`: registration, login, identity, and logout.
-- `/api/courses/*`: course ownership, documents, graphs, diagnostics, mastery,
-  planning, lectures and revision exports.
-- `/api/plans/*` covers recovery, revisions, agendas and ICS downloads.
-- `/api/ai/*`: public exercises, provider status and mathematical solving.
-
-The generated contract is in [openapi.json](openapi.json). Usage examples and
-authentication requirements are in [docs/api-guide.md](docs/api-guide.md).
-
-## Technology stack
-
-- Python and FastAPI
-- Pydantic 2 and SQLAlchemy 2
-- SQLite
-- NetworkX
-- pypdf and optional Windows OCR
-- BM25-style local retrieval
-- Optional ONNX MiniLM, sentence-transformers, and reranking
-- Optional OR-Tools CP-SAT
-- Optional LangGraph
-- React 19 and TypeScript
-- Vite and Tailwind CSS
-- Vitest and React Testing Library
-- n8n as optional local workflow integration
-
-## Testing
-
-Run the baseline backend suite from the repository root:
-
-```powershell
-.venv\Scripts\python.exe -m unittest discover -v
-```
-
-The advanced suite requires the advanced environment:
-
-```powershell
-.venv\advanced\Scripts\python.exe -m unittest discover -s backend -t . -v
-```
-
-Run frontend checks independently:
-
-```powershell
-cd frontend
-npm.cmd run typecheck
-npm.cmd test
-npm.cmd run build
-```
-
-Do not run these commands if they would conflict with an active server or modify
-an environment being used by another developer.
+OCR is not reliable for handwritten mathematics, equations are not verified as
+LaTeX, and mark extraction or topic matching can be incomplete on degraded
+scans. Retrieval and assignment connections are ranking heuristics. Mastery
+parameters have not been calibrated against learner outcomes.
 
 ## Documentation
 
-- [Architecture](docs/architecture.md)
-- [Installation](docs/installation.md)
+- [Installation and local configuration](docs/installation.md)
+- [Architecture and data flow](docs/architecture.md)
 - [Algorithms](docs/algorithms.md)
-- [Evaluation](docs/evaluation.md)
+- [Evaluation methodology and results](docs/evaluation.md)
 - [API guide](docs/api-guide.md)

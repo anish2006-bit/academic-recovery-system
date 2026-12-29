@@ -44,7 +44,7 @@ def solve(problem: solver.Problem) -> solver.Result:
 def search(c: Course, s: DB, query: semantic.Query) -> list[Hit]:
     try:
         return semantic.configured(query.mode != "bm25", query.rerank).search(
-            resources(s, c), query
+            rag.course_scoped_documents(resources(s, c)), query
         )
     except RuntimeError as exc:
         raise HTTPException(503, "Local model unavailable") from exc
