@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from . import db, documents, graph, mastery, pyq, recovery, retrieval
 from .planner import Name
-from .pdf import extract_pages
+from .pdf import PDF_BODY, Incoming, extract_pages
 
 router = APIRouter(prefix="/api")
 DB = Annotated[Session, Depends(db.session)]
@@ -94,6 +94,8 @@ class DocumentView(BaseModel):
     empty_pages: list[int]
     chunks: int
     duplicate: bool = False
+    ocr_pages: list[int] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
     transcript: bool = False
 
 
@@ -111,28 +113,47 @@ def view(d: db.Document, duplicate: bool = False) -> DocumentView:
     )
 
 
-@router.post(root + "/documents")
+@router.post(root + "/documents", openapi_extra=PDF_BODY)
 def upload(
     c: Course,
     s: DB,
     source: Name,
-    pdf: bytes = Body(media_type="application/pdf"),
+    pdf: Incoming,
     kind: documents.Kind | None = None,
     year: int | None = Query(None, ge=1000, le=9999),
     size: int = Query(200, ge=1, le=1000),
     overlap: int = Query(30, ge=0),
-    ocr: bool = False,
+    ocr: bool = True,
 ) -> DocumentView:
-    if overlap >= size or size - overlap < max(1, size // 10):
-        raise HTTPException(422, "Require a chunk stride of at least 10%")
-    if existing := documents.find_duplicate(s, c, pdf):
+    if overlap >= size:
+        raise HTTPException(422, "Chunk overlap must be smaller than the chunk size.")
+    if size - overlap < max(1, size // 10):
+        raise HTTPException(
+            422, "Require a chunk stride of at least 10%. Reduce overlap."
+        )
+    existing = documents.find_duplicate(s, c, pdf.digest)
+    if existing and (not ocr or all(text.strip() for text in existing.pages)):
         return view(existing, duplicate=True)
     pages = extract_pages(pdf, ocr=ocr)
-    return view(
-        documents.ingest(
-            s, c, source, pdf, [p.text for p in pages], size, overlap, kind, year
+    if not any(page.text.strip() for page in pages):
+        if not ocr:
+            raise HTTPException(
+                422, "No selectable text. Enable local Windows OCR for scanned pages."
+            )
+        if pdf.warnings:
+            raise HTTPException(422, "No readable text. " + pdf.warnings[0])
+        raise HTTPException(
+            422,
+            "No readable text after extraction and local OCR. Check for blank pages or use a clearer original PDF.",
         )
+    pdf.report("Indexing text")
+    doc = documents.ingest(
+        s, c, source, pdf.digest, [p.text for p in pages], size, overlap, kind, year
     )
+    result = view(doc, duplicate=existing is not None)
+    result.ocr_pages = pdf.ocr_pages
+    result.warnings = pdf.warnings
+    return result
 
 
 def resources(s: Session, c: int) -> list[db.Document]:

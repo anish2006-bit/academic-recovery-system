@@ -53,13 +53,13 @@ class OCRTests(TestCase):
         reader.return_value.pages = [Mock(), Mock()]
         for page, text in zip(reader.return_value.pages, ["original", ""]):
             page.extract_text.return_value = text
-        self.assertEqual(extract_pages(b"x")[1].text, "")
+        self.assertEqual(extract_pages(b"x", ocr=False)[1].text, "")
         recognize.assert_not_called()
         pages = extract_pages(b"x", ocr=True)
         self.assertEqual(
             [(p.page, p.text) for p in pages], [(1, "original"), (2, "scan")]
         )
-        recognize.assert_called_once_with(b"x", [2])
+        self.assertEqual(recognize.call_args.args[1], [2])
 
     @skipUnless(os.name == "nt", "Windows OCR integration")
     def test_windows_scan(self):
@@ -80,7 +80,45 @@ $bitmap.Save($memory,[Drawing.Imaging.ImageFormat]::Jpeg)
             )
         )
         data = scanned_pdf(jpeg)
-        self.assertFalse(extract_pages(data)[1].text)
+        self.assertFalse(extract_pages(data, ocr=False)[1].text)
         pages = extract_pages(data, ocr=True)
         self.assertEqual(pages[1].page, 2)
         self.assertIn("academic recovery", pages[1].text.lower())
+
+    @patch("backend.pdf.recognize")
+    @patch("backend.pdf.PdfReader")
+    def test_partial_native_failure(self, reader, recognize):
+        from unittest.mock import Mock
+        from fastapi import HTTPException
+
+        reader.return_value.is_encrypted = False
+        reader.return_value.pages = [Mock(), Mock(), Mock()]
+        first, second, third = reader.return_value.pages
+        first.extract_text.return_value = "\u222b x\u00b2 dx = x\u00b3/3"
+        second.extract_text.side_effect = ValueError("bad font")
+        third.extract_text.return_value = "later evidence"
+        recognize.side_effect = HTTPException(503, "Windows OCR unavailable")
+        pages = extract_pages(b"x")
+        self.assertEqual(pages[0].text, first.extract_text.return_value)
+        self.assertEqual(pages[1].text, "")
+        self.assertEqual(pages[2].page, 3)
+        self.assertEqual(pages[2].text, "later evidence")
+        self.assertEqual(recognize.call_args.args[1], [2])
+
+    def test_large_document_and_page_limit(self):
+        from fastapi import HTTPException
+
+        writer = PdfWriter()
+        for _ in range(201):
+            writer.add_blank_page(width=100, height=100)
+        out = BytesIO()
+        writer.write(out)
+        data = out.getvalue()
+        self.assertEqual(len(extract_pages(data)), 201)
+        for _ in range(300):
+            writer.add_blank_page(width=100, height=100)
+        out = BytesIO()
+        writer.write(out)
+        with self.assertRaises(HTTPException) as exc:
+            extract_pages(out.getvalue())
+        self.assertEqual(exc.exception.status_code, 413)

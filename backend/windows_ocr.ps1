@@ -1,4 +1,4 @@
-﻿param([string]$Pages)
+﻿param([string]$Pages, [string]$PdfPath)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Data.Pdf.PdfDocument,Windows.Data.Pdf,ContentType=WindowsRuntime]
@@ -13,32 +13,34 @@ function Wait-OcrOperation($OperationValue, [Type]$ResultType) {
 }
 $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
 if (!$engine) { throw "No OCR language installed" }
-$stream = [Windows.Storage.Streams.InMemoryRandomAccessStream]::new()
-$writer = [Windows.Storage.Streams.DataWriter]::new($stream)
-$writer.WriteBytes([Convert]::FromBase64String([Console]::In.ReadToEnd()))
-$null = Wait-OcrOperation $writer.StoreAsync() ([uint32])
-$null = $writer.DetachStream()
-$stream.Seek(0)
-$pdf = Wait-OcrOperation ([Windows.Data.Pdf.PdfDocument]::LoadFromStreamAsync($stream)) ([Windows.Data.Pdf.PdfDocument])
+$null = [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
+$file = Wait-OcrOperation ([Windows.Storage.StorageFile]::GetFileFromPathAsync($PdfPath)) ([Windows.Storage.StorageFile])
+$pdf = Wait-OcrOperation ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
 $result = @{}
 foreach ($number in $Pages.Split(',')) {
-    $page = $pdf.GetPage([int]$number - 1)
-    $render = [Windows.Storage.Streams.InMemoryRandomAccessStream]::new()
-    $options = [Windows.Data.Pdf.PdfPageRenderOptions]::new()
-    $scale = 2400 / [Math]::Max($page.Size.Width, $page.Size.Height)
-    $options.DestinationWidth = [Math]::Max(1,[int]($page.Size.Width * $scale))
-    $options.DestinationHeight = [Math]::Max(1,[int]($page.Size.Height * $scale))
-    $action = $taskMethods | Where-Object { $_.GetParameters()[0].ParameterType.Name -eq "IAsyncAction" } | Select-Object -First 1
-    $task = $action.Invoke($null,@($page.RenderToStreamAsync($render,$options)))
-    $null = $task.GetAwaiter().GetResult()
-    $render.Seek(0)
-    $decoder = Wait-OcrOperation ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($render)) ([Windows.Graphics.Imaging.BitmapDecoder])
-    $bitmap = Wait-OcrOperation $decoder.GetSoftwareBitmapAsync() ([Windows.Graphics.Imaging.SoftwareBitmap])
-    $recognized = Wait-OcrOperation $engine.RecognizeAsync($bitmap) ([Windows.Media.Ocr.OcrResult])
-    $result[$number] = ($recognized.Lines | ForEach-Object { $_.Text }) -join [Environment]::NewLine
-    $bitmap.Dispose()
-    $page.Dispose()
-    $render.Dispose()
+    $page = $render = $bitmap = $null
+    try {
+        $page = $pdf.GetPage([int]$number - 1)
+        $render = [Windows.Storage.Streams.InMemoryRandomAccessStream]::new()
+        $options = [Windows.Data.Pdf.PdfPageRenderOptions]::new()
+        $scale = 2400 / [Math]::Max($page.Size.Width, $page.Size.Height)
+        $options.DestinationWidth = [Math]::Max(1,[int]($page.Size.Width * $scale))
+        $options.DestinationHeight = [Math]::Max(1,[int]($page.Size.Height * $scale))
+        $action = $taskMethods | Where-Object { $_.GetParameters()[0].ParameterType.Name -eq "IAsyncAction" } | Select-Object -First 1
+        $task = $action.Invoke($null,@($page.RenderToStreamAsync($render,$options)))
+        $null = $task.GetAwaiter().GetResult()
+        $render.Seek(0)
+        $decoder = Wait-OcrOperation ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($render)) ([Windows.Graphics.Imaging.BitmapDecoder])
+        $bitmap = Wait-OcrOperation $decoder.GetSoftwareBitmapAsync() ([Windows.Graphics.Imaging.SoftwareBitmap])
+        $recognized = Wait-OcrOperation $engine.RecognizeAsync($bitmap) ([Windows.Media.Ocr.OcrResult])
+        $result[$number] = ($recognized.Lines | ForEach-Object { $_.Text }) -join [Environment]::NewLine
+    } catch {
+        $result[$number] = $null
+    } finally {
+        if ($bitmap) { $bitmap.Dispose() }
+        if ($page) { $page.Dispose() }
+        if ($render) { $render.Dispose() }
+    }
 }
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 [Console]::WriteLine(($result | ConvertTo-Json -Compress))

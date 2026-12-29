@@ -4,7 +4,7 @@ from fastapi.exceptions import RequestValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 from .planner import Plan, Request, schedule
-from .pdf import extract_pages
+from .pdf import PDF_BODY, preview, progress
 from .auth import router as auth_router, require_account
 from fastapi import Depends
 from .routes import router
@@ -28,7 +28,8 @@ def plan(request: Request) -> Plan:
     return schedule(request)
 
 
-app.post("/api/pages")(extract_pages)
+app.post("/api/pages", openapi_extra=PDF_BODY)(preview)
+app.get("/api/pdf-progress")(progress)
 app.include_router(auth_router)
 for protected in (
     router,

@@ -579,3 +579,49 @@ class Routes(TestCase):
             del self.client.headers["Authorization"]
             self.assertEqual(self.client.post(public, json=prompt).status_code, 401)
             remote.assert_not_called()
+
+    def test_pdf_scans_and_ocr_retry(self):
+        from io import BytesIO
+        from unittest.mock import patch
+        from uuid import uuid4
+        from pypdf import PdfWriter
+        from pypdf.generic import DecodedStreamObject, NameObject
+        from .pdf import active
+
+        writer = PdfWriter()
+        for index in range(3):
+            page = writer.add_blank_page(width=100, height=100)
+            if index != 1:
+                stream = DecodedStreamObject()
+                stream.set_data(b"10 10 80 80 re f")
+                page[NameObject("/Contents")] = writer._add_object(stream)
+        output = BytesIO()
+        writer.write(output)
+        job = uuid4()
+        root = "/api/courses/1/documents"
+        def upload(params=""):
+            return self.client.post(
+                root + "?source=QM&kind=notes&size=200&overlap=30" + params,
+                content=output.getvalue(),
+                headers={"Content-Type":"application/pdf", "X-Pdf-Job":str(job)},
+            )
+
+        disabled = upload("&ocr=false")
+        self.assertEqual(disabled.status_code, 422)
+        self.assertIn("OCR", disabled.json()["detail"])
+        with patch("backend.pdf.recognize", return_value={1:"Force",3:""}) as ocr:
+            doc = upload().json()
+            self.assertEqual(doc["empty_pages"], [2,3])
+            self.assertEqual(doc["ocr_pages"], [1])
+            self.assertEqual(ocr.call_args.args[1], [1,3])
+            self.assertFalse(ocr.call_args.args[0].exists())
+            self.assertNotIn(job, active)
+        with patch("backend.pdf.recognize", return_value={1:"changed",3:"Momentum"}):
+            retry = upload().json()
+        self.assertTrue(retry["duplicate"])
+        self.assertEqual(retry["id"], doc["id"])
+        self.assertEqual(retry["empty_pages"], [2])
+        pages = self.client.get(root+"/1/pages").json()
+        self.assertEqual([p["text"] for p in pages], ["Force","","Momentum"])
+        self.assertEqual(self.client.get("/api/courses/1/search?q=Momentum").json()[0]["page"],3)
+        self.assertIn("overlap",upload("&overlap=200").json()["detail"])

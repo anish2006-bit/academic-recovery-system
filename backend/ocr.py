@@ -1,9 +1,9 @@
-﻿import base64, json, os, subprocess
+﻿import json, os, subprocess
 from pathlib import Path
 from fastapi import HTTPException
 
 
-def recognize(pdf: bytes, pages: list[int]) -> dict[int, str]:
+def recognize(pdf: Path, pages: list[int]) -> dict[int, str | None]:
     if not pages:
         return {}
     if os.name != "nt":
@@ -18,13 +18,15 @@ def recognize(pdf: bytes, pages: list[int]) -> dict[int, str]:
         "-NonInteractive",
         "-File",
         str(Path(__file__).with_name("windows_ocr.ps1")),
+        "-PdfPath",
+        str(pdf),
         "-Pages",
         ",".join(map(str, pages)),
     ]
     try:
         process = subprocess.run(
             command,
-            input=base64.b64encode(pdf),
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             check=True,
             timeout=90,
@@ -33,7 +35,10 @@ def recognize(pdf: bytes, pages: list[int]) -> dict[int, str]:
         data = json.loads(process.stdout)
         return {page: data[str(page)] for page in pages}
     except subprocess.TimeoutExpired as exc:
-        raise HTTPException(504, "Local OCR timed out") from exc
+        raise HTTPException(
+            504,
+            "Local OCR timed out on a batch of pages. Try splitting the PDF locally.",
+        ) from exc
     except (
         OSError,
         ValueError,

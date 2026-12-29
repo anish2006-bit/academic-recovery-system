@@ -61,8 +61,8 @@
     },
     "/api/pages": {
       "post": {
-        "summary": "Extract Pages",
-        "operationId": "extract_pages_api_pages_post",
+        "summary": "Preview",
+        "operationId": "preview_api_pages_post",
         "parameters": [
           {
             "name": "ocr",
@@ -70,23 +70,28 @@
             "required": false,
             "schema": {
               "type": "boolean",
-              "default": false,
+              "default": true,
               "title": "Ocr"
+            }
+          },
+          {
+            "name": "x-pdf-job",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid4"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Pdf-Job"
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/pdf": {
-              "schema": {
-                "type": "string",
-                "contentMediaType": "application/octet-stream",
-                "title": "Pdf"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -97,7 +102,58 @@
                   "items": {
                     "$ref": "#/components/schemas/Page"
                   },
-                  "title": "Response Extract Pages Api Pages Post"
+                  "title": "Response Preview Api Pages Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/pdf": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/pdf-progress": {
+      "get": {
+        "summary": "Progress",
+        "operationId": "progress_api_pdf_progress_get",
+        "parameters": [
+          {
+            "name": "x-pdf-job",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid4",
+              "title": "X-Pdf-Job"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Progress"
                 }
               }
             }
@@ -397,23 +453,28 @@
             "required": false,
             "schema": {
               "type": "boolean",
-              "default": false,
+              "default": true,
               "title": "Ocr"
+            }
+          },
+          {
+            "name": "x-pdf-job",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid4"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Pdf-Job"
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/pdf": {
-              "schema": {
-                "type": "string",
-                "contentMediaType": "application/octet-stream",
-                "title": "Pdf"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -432,6 +493,17 @@
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/pdf": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
               }
             }
           }
@@ -3512,6 +3584,20 @@
             "title": "Duplicate",
             "default": false
           },
+          "ocr_pages": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Ocr Pages"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
           "transcript": {
             "type": "boolean",
             "title": "Transcript",
@@ -4546,6 +4632,29 @@
           "history"
         ],
         "title": "Profile"
+      },
+      "Progress": {
+        "properties": {
+          "stage": {
+            "type": "string",
+            "title": "Stage"
+          },
+          "completed": {
+            "type": "integer",
+            "title": "Completed",
+            "default": 0
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "stage"
+        ],
+        "title": "Progress"
       },
       "PublicPrompt": {
         "properties": {
