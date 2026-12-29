@@ -151,7 +151,9 @@ def upload(
         s, c, source, pdf.digest, [p.text for p in pages], size, overlap, kind, year
     )
     result = view(doc, duplicate=existing is not None)
-    result.ocr_pages = pdf.ocr_pages
+    result.ocr_pages = [
+        i for i in pdf.ocr_pages if doc.pages[i - 1] == pages[i - 1].text
+    ]
     result.warnings = pdf.warnings
     return result
 

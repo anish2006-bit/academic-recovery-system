@@ -1,8 +1,29 @@
 ﻿# Local OCR and mathematical notation
 
-Add ?ocr=true to POST /api/pages or &ocr=true to a new PDF upload with source. Native text is extracted first. Windows PowerShell 5.1 passes only pages without readable text to the Windows OCR engine after rendering them with Windows.Data.Pdf. PDF bytes are piped to the local process in memory. Page numbers stay one-based and the original page response shape is unchanged.
+Both PDF endpoints accept up to 100,000,000 bytes and 500 pages. The backend
+streams the upload to a temporary local file and removes it after the request.
+Two uploads can run per process. Documents exceeding 10 million extracted
+characters or 100,000 chunks need to be split locally. Use trusted PDFs.
 
-A matching Windows OCR language pack and permission to run the repository script are required. Local OCR failures return 503 and a 90-second timeout returns 504. A page may still be empty. Previously ingested duplicate bytes reuse the stored record. Enabling OCR does not silently replace earlier pages. Only process trusted PDFs.
+Native text is extracted page by page. Windows OCR runs by default on pages
+with content but no extracted text. It also checks pages with up to 15 words
+and a large image or substantial drawing data. This heuristic can miss some
+figures. New OCR lines supplement the native text. Check mathematical symbols
+against the original. Use ocr=false for native text alone. Nothing is sent to
+a remote model.
+
+A Windows OCR language pack and permission to run the local PowerShell script
+are required. Each batch contains at most ten pages with a 90-second timeout.
+If no text can be retained, unavailable OCR returns 503 and timeout returns
+504. Blank-only uploads return 422. Readable pages remain usable on partial
+failure. Empty pages retain their one-based positions and have no chunks.
+Re-uploading the same PDF with OCR can fill previously empty pages in place.
+Upload responses include ocr_pages and warnings for that extraction. The
+stateless preview includes per-page OCR indicators and warnings when relevant.
+
+For progress, send a fresh UUIDv4 as X-Pdf-Job on the PDF POST and the same
+header on GET /api/pdf-progress. Only counts and the processing stage are
+available during that request. This works with the single-process launcher.
 
 The Windows test renders an English phrase as a JPEG and embeds it on page 2 of a PDF. It checks recognition and page location. Mixed text preservation is separately tested with a simulated recognizer. These tests establish no accuracy rate for real coursework.
 

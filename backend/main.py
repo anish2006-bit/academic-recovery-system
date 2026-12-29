@@ -28,7 +28,9 @@ def plan(request: Request) -> Plan:
     return schedule(request)
 
 
-app.post("/api/pages", openapi_extra=PDF_BODY)(preview)
+app.post("/api/pages", openapi_extra=PDF_BODY, response_model_exclude_defaults=True)(
+    preview
+)
 app.get("/api/pdf-progress")(progress)
 app.include_router(auth_router)
 for protected in (
@@ -64,7 +66,6 @@ async def invalid_request(request: HTTPRequest, exc: RequestValidationError):
         )
     # Raw inputs can contain entire transcripts, secrets or non-UTF8 upload bytes.
     errors = [
-        {key: error[key] for key in ("type", "loc", "msg")}
-        for error in exc.errors()
+        {key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()
     ]
     return JSONResponse({"detail": errors}, status_code=422)

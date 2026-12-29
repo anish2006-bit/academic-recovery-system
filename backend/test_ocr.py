@@ -122,3 +122,13 @@ $bitmap.Save($memory,[Drawing.Imaging.ImageFormat]::Jpeg)
         with self.assertRaises(HTTPException) as exc:
             extract_pages(out.getvalue())
         self.assertEqual(exc.exception.status_code, 413)
+
+    @patch("backend.pdf.recognize", return_value={2: "E = mc2\nmore evidence"})
+    def test_scanned_page_with_digital_caption(self, recognize):
+        from pypdf import PageObject
+
+        with patch.object(PageObject, "extract_text", return_value="E = mc2"):
+            pages = extract_pages(scanned_pdf(b"placeholder"))
+        self.assertEqual(pages[1].text, "E = mc2\nmore evidence")
+        self.assertTrue(pages[1].ocr)
+        self.assertEqual(recognize.call_args.args[1], [2])

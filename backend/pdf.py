@@ -11,7 +11,7 @@ from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException, Request
 from pydantic import BaseModel, UUID4
-from pypdf import PdfReader
+from pypdf import PageObject, PdfReader
 from starlette.concurrency import run_in_threadpool
 
 from .ocr import recognize
@@ -34,6 +34,8 @@ PDF_BODY = {
 class Page(BaseModel):
     page: int
     text: str
+    ocr: bool = False
+    warning: str | None = None
 
 
 class Progress(BaseModel):
@@ -101,6 +103,24 @@ async def receive(
 Incoming = Annotated[Upload, Depends(receive)]
 
 
+def scan_with_caption(page: PageObject, text: str) -> bool:
+    """A page number or short heading can hide a scan or a vector drawing."""
+    if len(text.split(maxsplit=15)) > 15 or not isinstance(page, PageObject):
+        return False
+    resources = page.get("/Resources")
+    objects = resources.get_object().get("/XObject") if resources else None
+    if objects:
+        for ref in objects.get_object().values():
+            obj = ref.get_object()
+            if (
+                obj.get("/Subtype") == "/Image"
+                and max(obj.get("/Width", 0), obj.get("/Height", 0)) >= 1000
+            ):
+                return True
+    contents = page.get_contents()
+    return contents is not None and len(contents.get_data()) >= 64_000
+
+
 def extract_pages(pdf: bytes | Upload, ocr: bool = True) -> list[Page]:
     if isinstance(pdf, bytes):
         if len(pdf) > MAX_BYTES:
@@ -135,23 +155,29 @@ def extract_pages(pdf: bytes | Upload, ocr: bool = True) -> list[Page]:
         for i in range(count):
             number = i + 1
             text = ""
-            blank = False
+            warning = None
+            candidate = True
             try:
                 page = reader.pages[i]
-                blank = page.get("/Contents") is None and not page.get("/Annots")
-                if not blank:
+                if page.get("/Contents") is None and not page.get("/Annots"):
+                    candidate = False
+                else:
                     text = page.extract_text() or ""
+                    candidate = not text.strip() or (
+                        ocr and scan_with_caption(page, text)
+                    )
             except Exception:
-                # A malformed page must not invalidate the other page references.
-                pdf.warnings.append(f"Native extraction failed on page {number}.")
-            if not blank and not text.strip():
+                # Retain text already obtained even if resource inspection fails.
+                warning = f"Native extraction was incomplete on page {number}."
+                pdf.warnings.append(warning)
+            if candidate:
                 candidates.append(number)
             total += len(text)
             if total > MAX_CHARS:
                 raise HTTPException(
                     413, "PDF exceeds 10 million text characters. Split it locally."
                 )
-            pages.append(Page(page=number, text=text))
+            pages.append(Page(page=number, text=text, warning=warning))
             pdf.report("Reading pages", number, count)
 
     if ocr and candidates:
@@ -161,24 +187,44 @@ def extract_pages(pdf: bytes | Upload, ocr: bool = True) -> list[Page]:
             try:
                 results = recognize(pdf.path, batch)
             except HTTPException as exc:
+                for number in batch:
+                    pages[number - 1].warning = str(exc.detail)
+                pdf.warnings.append(
+                    f"{exc.detail} Check pages {batch[0]} to {batch[-1]}."
+                )
+                if exc.status_code == 504 and start + len(batch) < len(candidates):
+                    continue
                 if not any(page.text.strip() for page in pages):
                     raise
-                pdf.warnings.append(
-                    f"{exc.detail} Some pages remain unindexed. Retry with OCR."
-                )
+                for number in candidates[start + len(batch) :]:
+                    pages[number - 1].warning = "Local OCR unavailable."
                 break
             for number in batch:
+                result = pages[number - 1]
                 value = results.get(number)
                 if value is None:
-                    pdf.warnings.append(f"Local OCR failed on page {number}.")
+                    result.warning = f"Local OCR failed on page {number}."
+                    pdf.warnings.append(result.warning)
                 elif value.strip():
-                    total += len(value)
+                    native = result.text
+                    if native.strip():
+                        # Keep digital equations exactly as encoded. Add only new OCR lines.
+                        known = {line.strip() for line in native.splitlines()}
+                        value = "\n".join(
+                            line
+                            for line in value.splitlines()
+                            if line.strip() not in known
+                        )
+                        if not value.strip():
+                            continue
+                    total += len(value) + 1
                     if total > MAX_CHARS:
                         raise HTTPException(
                             413,
                             "PDF exceeds 10 million text characters. Split it locally.",
                         )
-                    pages[number - 1].text = value
+                    result.text = native + "\n" + value if native.strip() else value
+                    result.ocr = True
                     pdf.ocr_pages.append(number)
             pdf.report("Local OCR", start + len(batch), len(candidates))
     return pages
