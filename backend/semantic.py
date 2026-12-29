@@ -95,7 +95,9 @@ class Engine:
         for ranking in ranks:
             seen = set()
             for i, h in enumerate(ranking, 1):
-                key = " ".join(h.text.casefold().split())
+                text = " ".join(h.text.casefold().split())
+                # Repeated cues can refer to different moments or recordings.
+                key = (h.document_id, h.page, text) if h.transcript else text
                 if key in seen:
                     continue
                 seen.add(key)

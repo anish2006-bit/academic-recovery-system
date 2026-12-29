@@ -39,3 +39,15 @@ class SemanticTests(TestCase):
         self.assertEqual(engine.search(rows, q)[0].text, "work")
         with self.assertRaises(RuntimeError):
             Engine().search(rows, Query(text="force", mode="dense"))
+
+    def test_repeated_lecture_cues_retain_timestamps(self):
+        doc = Document(
+            id=1,
+            source="lecture",
+            chunks=[
+                dict(text="Force", page=i, start=0, transcript=True, start_seconds=t)
+                for i, t in enumerate([0, 15], 1)
+            ],
+        )
+        hits = Engine().search([doc], Query(text="force", mode="bm25"))
+        self.assertEqual([h.start_seconds for h in hits], [0, 15])
