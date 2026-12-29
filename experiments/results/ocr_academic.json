@@ -1,0 +1,50 @@
+[
+  {
+    "kind": "lecture",
+    "expected": "Momentum is mass times velocity.",
+    "actual": "Momentum is mass times velocity.",
+    "exact": true,
+    "similarity": 1.0,
+    "page": 2
+  },
+  {
+    "kind": "exam",
+    "expected": "Q2. Find the acceleration. [5 marks]",
+    "actual": "Q2. Find the acceleration. [5 marks]",
+    "exact": true,
+    "similarity": 1.0,
+    "page": 2
+  },
+  {
+    "kind": "units",
+    "expected": "Velocity = 12.5 m/s",
+    "actual": "Velocity = 12.5 m/s",
+    "exact": true,
+    "similarity": 1.0,
+    "page": 2
+  },
+  {
+    "kind": "powers",
+    "expected": "E = mc\u00b2",
+    "actual": "E\r\n= mc",
+    "exact": false,
+    "similarity": 0.7142857142857143,
+    "page": 2
+  },
+  {
+    "kind": "calculus",
+    "expected": "\u222b x\u00b2 dx = x\u00b3/3 + C",
+    "actual": "f x2 dx = x3/3 + C",
+    "exact": false,
+    "similarity": 0.8333333333333334,
+    "page": 2
+  },
+  {
+    "kind": "symbols",
+    "expected": "\u0394v = 3.2 \u00d7 10\u207b\u00b3 m/s",
+    "actual": "Av = 3.2 x 10-3 m/s",
+    "exact": false,
+    "similarity": 0.7894736842105263,
+    "page": 2
+  }
+]

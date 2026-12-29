@@ -11,3 +11,18 @@ The Windows test renders an English phrase as a JPEG and embeds it on page 2 of 
 [Windows OCR](https://learn.microsoft.com/en-us/uwp/api/windows.media.ocr.ocrengine) supplies text lines. Fractions, exponents, integral limits and matrix layout can be lost. Do not display OCR output as verified LaTeX. [LaTeX-OCR](https://github.com/lukas-blecher/LaTeX-OCR) is a possible local image-to-LaTeX candidate for individual cropped equations. Its repository lists an MIT license. Check model weight licenses and sizes separately before use. It was neither installed nor evaluated.
 
 An evaluation should use labeled formula crops plus page coordinates, compare normalized LaTeX and rendered output, and record errors by layout. Handwritten and printed equations need separate test sets.
+
+## Printed sample results
+
+Run `.venv\advanced\Scripts\python.exe -m experiments.ocr_academic` on Windows.
+The saved synthetic benchmark in experiments/results/ocr_academic.json compares
+trimmed output on page 2 with six clean Cambria Math strings. The sentence,
+exam question and units matched exactly. All three equation samples failed.
+The exponent in mc² disappeared, the integral became f with baseline digits,
+and Δ became A with a flattened negative exponent. Character similarity can
+therefore hide a change in mathematical meaning.
+
+Keep a page reference and require visual review before using these formulas.
+Simple text replacement cannot distinguish a baseline 2 from a superscript
+after layout has been lost. These six results do not estimate accuracy on
+real scans, handwriting or multi-line expressions.
