@@ -753,6 +753,7 @@ export default function App() {
                   key={sessionEpoch}
                   course={activeCourse}
                   documents={documents}
+                  graph={courseGraph}
                   aiStatus={aiStatus}
                   onDocumentsChanged={handleRefreshDocuments}
                   pages={pdfPages}
@@ -954,7 +955,8 @@ export default function App() {
       <footer className="border-t border-border-subtle bg-canvas/80 py-4">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 text-xs text-slate-meta sm:px-6 lg:px-8">
           <span>
-            Academic Recovery · Local adaptive learning workspace · No external AI or cloud uploads
+            Academic Recovery · Local-first adaptive learning workspace · Cloud Gemini is opt-in
+            only for public exercises
           </span>
           <span className="font-mono text-[11px]">API proxy: /api → http://127.0.0.1:8002</span>
         </div>

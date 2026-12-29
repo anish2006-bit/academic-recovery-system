@@ -28,17 +28,21 @@ import {
   DocumentKind,
   DocumentView,
   EditableTopic,
+  GraphResponse,
   PdfPage,
   SearchHit,
   SearchMode,
   StoredPage,
 } from '../types/api';
 import { ErrorAlert } from './ErrorAlert';
+import { LectureLibraryPanel } from './LectureLibraryPanel';
 import { PdfReaderView } from './PdfReaderView';
+import { RevisionExportPanel } from './RevisionExportPanel';
 
 interface DocumentLibraryViewProps {
   course: CourseView | null;
   documents: DocumentView[];
+  graph: GraphResponse | null;
   aiStatus: AiAvailability | null;
   onDocumentsChanged: () => Promise<void>;
   pages: PdfPage[];
@@ -68,6 +72,7 @@ const KIND_STYLES: Record<DocumentKind, string> = {
 export function DocumentLibraryView({
   course,
   documents,
+  graph,
   aiStatus,
   onDocumentsChanged,
   pages,
@@ -79,7 +84,7 @@ export function DocumentLibraryView({
   onAddTopicToPlanner,
   onGoToPlanner,
 }: DocumentLibraryViewProps) {
-  const [mode, setMode] = useState<'library' | 'reader'>('library');
+  const [mode, setMode] = useState<'library' | 'lectures' | 'revision' | 'reader'>('library');
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   // Upload options
@@ -285,7 +290,7 @@ export function DocumentLibraryView({
           </p>
         </div>
 
-        <div className="inline-flex rounded-lg border border-border-subtle bg-surface p-0.5 text-xs font-medium">
+        <div className="flex flex-wrap rounded-lg border border-border-subtle bg-surface p-0.5 text-xs font-medium">
           <button
             type="button"
             onClick={() => setMode('library')}
@@ -294,6 +299,24 @@ export function DocumentLibraryView({
             }`}
           >
             Course Library ({documents.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('lectures')}
+            className={`rounded-md px-3 py-1.5 transition-colors ${
+              mode === 'lectures' ? 'bg-navy text-canvas' : 'text-navy-muted hover:text-navy'
+            }`}
+          >
+            Lectures
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('revision')}
+            className={`rounded-md px-3 py-1.5 transition-colors ${
+              mode === 'revision' ? 'bg-navy text-canvas' : 'text-navy-muted hover:text-navy'
+            }`}
+          >
+            Revision Exports
           </button>
           <button
             type="button"
@@ -320,8 +343,17 @@ export function DocumentLibraryView({
         />
       ) : !course ? (
         <div className="rounded-2xl border border-dashed border-border-strong bg-surface p-10 text-center text-sm text-navy-muted">
-          Create or select a course in the bar above to upload documents and search course chunks.
+          Create or select a course in the bar above to upload documents, import lectures, or export
+          revision notes.
         </div>
+      ) : mode === 'lectures' ? (
+        <LectureLibraryPanel
+          course={course}
+          graph={graph}
+          onDocumentsChanged={onDocumentsChanged}
+        />
+      ) : mode === 'revision' ? (
+        <RevisionExportPanel course={course} graph={graph} />
       ) : (
         <div className="space-y-5">
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
@@ -745,6 +777,11 @@ export function DocumentLibraryView({
                                   >
                                     {KIND_LABELS[doc.kind]}
                                   </span>
+                                  {doc.transcript && (
+                                    <span className="rounded-full border border-teal-border bg-teal-soft px-2 py-0.5 text-[10px] font-semibold text-teal-dark">
+                                      Transcript
+                                    </span>
+                                  )}
                                   {doc.year && (
                                     <span className="font-mono text-[11px] text-navy-muted">
                                       {doc.year}
