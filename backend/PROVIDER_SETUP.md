@@ -1,4 +1,4 @@
-# Optional generation on Windows
+﻿# Optional generation on Windows
 
 No generator is required for retrieval, cloze exercises or scheduling. Default startup makes no cloud inference calls. The example environment file is a list of placeholders and is not automatically loaded. The backend loads backend/.env on startup, independent of the working directory. Use one KEY=value per line. Blank entries are ignored and existing process variables take precedence. Restart after editing. Keep ALLOW_CLOUD=0 to disable cloud calls.
 
@@ -18,6 +18,6 @@ Launch the backend from that PowerShell session. After sign-in, GET /api/ai/stat
 
 ## Gemini
 
-The [Gemini API key guide](https://ai.google.dev/gemini-api/docs/api-key) describes project credentials. Do not enable billing. Confirm free-tier availability separately before using any public prompt. Keep ALLOW_CLOUD unset by default. An authorized public-only test requires AI_PROVIDER=gemini, ALLOW_CLOUD=1, GEMINI_MODEL set to an available model ID, and GEMINI_API_KEY injected through a backend secret manager. Never put a key in frontend variables, shell history, source code or chat.
+The [Gemini API key guide](https://ai.google.dev/gemini-api/docs/api-key) describes project credentials. Do not enable billing. Confirm free-tier availability separately before using any public prompt. Keep ALLOW_CLOUD unset by default. An authorized public-only test requires AI_PROVIDER=gemini, ALLOW_CLOUD=1, GEMINI_MODEL=gemini-3.1-flash-lite, GEMINI_FREE_TIER_CONFIRMED=1, and GEMINI_API_KEY injected through a backend secret manager. Never put a key in frontend variables, shell history, source code or chat.
 
-Only the Python adapter accepts explicitly public prompts with private=False. Course endpoints always mark prompts private and cannot send material to Gemini. No cloud inference was tested. Remove the provider variables and restart the backend to return to extractive mode.
+POST /api/ai/public-tutor requires consent_public_gemini=true for each public request. Course endpoints always mark prompts private and cannot send material to Gemini. The previous public physics verification succeeded. Automated tests simulate Gemini. Remove the provider variables and restart the backend to return to extractive mode.

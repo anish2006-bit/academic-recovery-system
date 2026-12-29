@@ -13,16 +13,15 @@ Recent backend commits, newest first
 - 4032f0f — Opt-in public Gemini tutoring, examples, quizzes and flashcards. Private course material stays local.
 - c96200f — System certificate trust for Gemini. A public physics call previously returned HTTP 200 and the correct 12 N result.
 
-The generated backend/openapi.generated.json includes the new routes. Targeted tests passed for the recent commits. The last full suite predates these changes (51 advanced passes, 50 base passes and one optional skip). The new public tutor, YouTube access and speech paths used simulated providers. Live speech, authorized caption downloads and PDF compilation are unverified.
+- 85ba95e — Six synthetic OCR cases. Three exact matches, all three mathematical samples incorrect. See OCR_NOTES.md.
+- 440cc18 — Four inactive local n8n workflows and simulated agenda tests.
 
-## Environment
+## Verification and handoff
 
-Windows, Python 3.13.5, i5-1340P, integrated Intel Iris Xe and about 16 GB RAM. Use .venv/advanced/Scripts/python from the repository root with backend/requirements-advanced.txt. Local MiniLM is in .venv/advanced/minilm. Keep frontend files, running servers and root openapi.json untouched. See AUTH_HANDOFF.md and PROVIDER_SETUP.md.
+The advanced environment passed 60 tests in 50.530 seconds, including Windows OCR and API isolation. Run .venv\advanced\Scripts\python.exe -m unittest discover -s backend -t . -v from the root with ALLOW_CLOUD=0. The sandbox stalled at TestClient startup. The successful run was outside it. All four Node tests passed with simulated agenda data using node --test backend/n8n/workflows.test.mjs.
 
-Keep backend/.env private and ignored. Public Gemini requires server opt-in, GEMINI_FREE_TIER_CONFIRMED=1, gemini-3.1-flash-lite and per-request consent. No billing or model downloads. YouTube needs authorized caption access or manual text. Speech needs requirements-speech.txt and existing WHISPER_MODEL_DIR weights. Tectonic and n8n were not found.
+Root openapi.json generated from backend.main.app matches backend/openapi.generated.json byte for byte. See FINAL_FRONTEND_HANDOFF.md and n8n/README.md. Frontend and running servers remain independent.
 
-## Pending and next steps
+## Remaining live checks
 
-1. Review and commit the untracked experiments/ocr_academic.py and experiments/results/ocr_academic.json. Windows OCR exactly matched 3 of 6 clean synthetic samples. All three mathematical notation samples had errors. Equation recognition remains unresolved.
-2. Create four inactive local n8n workflow JSON files and setup instructions using the authenticated plan agenda. The backend/n8n directory is empty. No external messaging.
-3. Complete backend/FINAL_FRONTEND_HANDOFF.md, including optional configuration, consent and timestamp semantics. Verify the combined API contract, isolation and full suite when work resumes.
+Keep backend/.env ignored. No new downloads or external calls were needed. Provider tests used simulations for Gemini, YouTube downloads and speech. Live authorized captions require an account-bound token. Faster-Whisper requires optional dependencies and local model weights (potentially several GB). PDF compilation needs offline Tectonic assets. Live n8n import and scheduling require a local instance and credential. Formula recognition remains unreliable. Review equations against original pages.
