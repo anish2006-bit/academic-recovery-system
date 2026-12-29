@@ -29,6 +29,8 @@ export interface PlanResponse {
 }
 
 export interface PdfPage {
+  ocr?: boolean;
+  warning?: string | null;
   page: number;
   text: string;
 }
@@ -94,6 +96,8 @@ export interface DocumentView {
   year: number | null;
   pages: number;
   empty_pages: number[];
+  ocr_pages?: number[];
+  warnings?: string[];
   chunks: number;
   duplicate?: boolean;
   transcript?: boolean;

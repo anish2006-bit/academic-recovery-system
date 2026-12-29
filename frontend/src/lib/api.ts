@@ -136,6 +136,12 @@ function cleanPydanticMessage(msg: string): string {
 
 function getValidationActionHint(messages: string[]): string {
   const joined = messages.join(' ').toLowerCase();
+  if (joined.includes('ocr') || joined.includes('selectable text')) {
+    return 'Use the original PDF if possible. Check the scan quality and Windows OCR language pack.';
+  }
+  if (joined.includes('overlap')) {
+    return 'Keep overlap below the chunk size and leave a stride of at least 10%.';
+  }
   if (joined.includes('cyclic') || joined.includes('cycle')) {
     return 'Remove one prerequisite edge in the cycle so topics form a valid dependency order, then retry.';
   }
@@ -154,8 +160,8 @@ function getValidationActionHint(messages: string[]): string {
   if (joined.includes('stride')) {
     return 'Ensure overlap is smaller than chunk size and leaves a stride of at least 10%.';
   }
-  if (joined.includes('pdf') || joined.includes('encrypted') || joined.includes('200 pages')) {
-    return 'Choose an unencrypted PDF with selectable text, up to 200 pages and 10 MB.';
+  if (joined.includes('pdf') || joined.includes('encrypted') || joined.includes('500 pages')) {
+    return 'Use an unlocked PDF up to 100 MB and 500 pages. Scans use local Windows OCR.';
   }
   return 'Check the highlighted fields, fix the invalid value, and try again.';
 }
@@ -219,7 +225,7 @@ async function parseErrorResponse(
       status: 504,
       kind: 'timeout',
       actionHint:
-        'Local OCR times out after 90 seconds, or the backend proxy timed out. Retry with fewer pages or OCR disabled.',
+        'Local processing timed out. Try a smaller page range or retry digital pages with OCR disabled.',
       rawBody: body ?? textFallback,
     });
   }
@@ -242,7 +248,9 @@ async function parseErrorResponse(
         ? (body as { detail: string }).detail
         : 'Service temporarily unavailable.';
     const lower = detail.toLowerCase();
-    const actionHint = lower.includes('tectonic') || lower.includes('pdf')
+    const actionHint = lower.includes('ocr')
+      ? 'Check the installed Windows OCR language pack. Digital pages can be imported with OCR disabled.'
+      : lower.includes('tectonic') || lower.includes('pdf')
       ? 'PDF export requires ENABLE_LOCAL_PDF=1 and cached Tectonic on the backend. Download the .tex source instead.'
       : lower.includes('whisper') || lower.includes('speech') || lower.includes('transcrib')
         ? 'Recording transcription requires optional requirements-speech.txt and a local WHISPER_MODEL_DIR CTranslate2 model.'
@@ -292,14 +300,14 @@ async function parseErrorResponse(
       body && typeof body === 'object' && 'detail' in body && typeof (body as { detail: unknown }).detail === 'string'
         ? (body as { detail: string }).detail
         : 'Uploaded payload exceeds the maximum allowed size.';
-    const isMedia = detail.toLowerCase().includes('100') || detail.toLowerCase().includes('hour') || detail.toLowerCase().includes('recording') || detail.toLowerCase().includes('duration');
+    const isMedia = detail.toLowerCase().includes('hour') || detail.toLowerCase().includes('recording') || detail.toLowerCase().includes('duration');
     return new ApiError({
       message: detail,
       status: 413,
       kind: 'payload',
       actionHint: isMedia
         ? 'Recordings are limited to 100 MiB and 3 hours. Trim or compress the file locally before retrying.'
-        : 'Select a smaller PDF (10 MB or less) or split the document locally.',
+        : 'Select a smaller PDF (100 MB or less) or split the document locally.',
       rawBody: body,
     });
   }
@@ -492,23 +500,56 @@ export async function requestStudyPlan(
   );
 }
 
+type PdfInput = Blob | ArrayBuffer | Uint8Array;
+type ProgressHandler = (message: string) => void;
+
+async function postPdf<T>(
+  url: string,
+  file: PdfInput,
+  auth: boolean,
+  signal?: AbortSignal,
+  onProgress?: ProgressHandler,
+): Promise<T> {
+  const headers = new Headers({ 'Content-Type': 'application/pdf' });
+  const poll = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  if (onProgress && typeof globalThis.crypto?.randomUUID === 'function') {
+    const job = crypto.randomUUID();
+    headers.set('X-Pdf-Job', job);
+    const update = async () => {
+      try {
+        const state = await fetchJson<{ stage: string; completed: number; total: number }>(
+          '/api/pdf-progress',
+          { headers: { 'X-Pdf-Job': job }, signal: poll.signal, cache: 'no-store' },
+          { auth: false },
+        );
+        if (!poll.signal.aborted && state.stage !== 'Idle') {
+          onProgress(state.total ? state.stage + ' (' + state.completed + '/' + state.total + ' pages)' : state.stage);
+        }
+      } catch {
+        // A progress check must never cancel the upload or mask its error.
+      }
+      if (!poll.signal.aborted) timer = setTimeout(update, 1000);
+    };
+    timer = setTimeout(update, 750);
+  }
+  try {
+    return await fetchJson<T>(url, {
+      method: 'POST', headers, signal,
+      body: file instanceof Uint8Array ? file.slice().buffer : file,
+    }, { auth });
+  } finally {
+    poll.abort();
+    clearTimeout(timer);
+  }
+}
+
 export async function extractPdfPages(
-  fileBytes: ArrayBuffer | Uint8Array,
-  options: { ocr?: boolean; signal?: AbortSignal } = {},
+  fileBytes: PdfInput,
+  options: { ocr?: boolean; signal?: AbortSignal; onProgress?: ProgressHandler } = {},
 ): Promise<PdfPage[]> {
-  const bodyBytes =
-    fileBytes instanceof Uint8Array ? fileBytes.slice().buffer : fileBytes.slice(0);
-  const suffix = options.ocr ? '?ocr=true' : '';
-  return fetchJson<PdfPage[]>(
-    `/api/pages${suffix}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/pdf' },
-      body: bodyBytes,
-      signal: options.signal,
-    },
-    { auth: false },
-  );
+  const suffix = options.ocr === undefined ? '' : '?ocr=' + options.ocr;
+  return postPdf('/api/pages' + suffix, fileBytes, false, options.signal, options.onProgress);
 }
 
 // --- Courses & Students ---
@@ -568,11 +609,12 @@ export interface UploadDocumentOptions {
   size?: number;
   overlap?: number;
   ocr?: boolean;
+  onProgress?: ProgressHandler;
 }
 
 export async function uploadCourseDocument(
   courseId: number,
-  fileBytes: ArrayBuffer | Uint8Array,
+  fileBytes: PdfInput,
   options: UploadDocumentOptions,
   signal?: AbortSignal,
 ): Promise<DocumentView> {
@@ -581,16 +623,9 @@ export async function uploadCourseDocument(
   if (options.year !== undefined && options.year !== null) params.set('year', String(options.year));
   if (options.size !== undefined) params.set('size', String(options.size));
   if (options.overlap !== undefined) params.set('overlap', String(options.overlap));
-  if (options.ocr) params.set('ocr', 'true');
-
-  const bodyBytes =
-    fileBytes instanceof Uint8Array ? fileBytes.slice().buffer : fileBytes.slice(0);
-  return fetchJson<DocumentView>(`/api/courses/${courseId}/documents?${params.toString()}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/pdf' },
-    body: bodyBytes,
-    signal,
-  });
+  if (options.ocr !== undefined) params.set('ocr', String(options.ocr));
+  return postPdf("/api/courses/" + courseId + "/documents?" + params.toString(),
+    fileBytes, true, signal, options.onProgress);
 }
 
 export async function listCourseDocuments(

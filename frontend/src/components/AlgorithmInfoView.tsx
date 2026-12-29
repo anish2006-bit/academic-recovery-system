@@ -34,9 +34,9 @@ export function AlgorithmInfoView({ aiStatus }: AlgorithmInfoViewProps) {
     },
     {
       name: 'Windows OCR (ocr=true)',
-      status: 'Opt-in per upload',
+      status: 'Automatic by default',
       notes:
-        'Blank PDF pages only. Synthetic benchmark matched 3/3 text lines and 0/3 equations accurately.',
+        'Pages without readable text and selected mixed pages. Synthetic benchmark matched 3/3 text lines and 0/3 equations accurately.',
     },
     {
       name: 'YouTube caption import',

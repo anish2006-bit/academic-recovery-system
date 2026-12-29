@@ -1,8 +1,8 @@
 export const BLOCK_MINUTES = 15;
 export const MASTERY_THRESHOLD_PERCENT = 80;
 export const MASTERY_THRESHOLD_FRACTION = 0.8;
-export const MAX_PDF_BYTES = 10_000_000;
-export const MAX_PDF_PAGES = 200;
+export const MAX_PDF_BYTES = 100_000_000;
+export const MAX_PDF_PAGES = 500;
 
 /**
  * Converts a mastery percentage (0–100) to the fraction (0–1) required by POST /api/plan.

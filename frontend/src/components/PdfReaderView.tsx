@@ -40,7 +40,8 @@ export function PdfReaderView({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [useOcr, setUseOcr] = useState(false);
+  const [useOcr, setUseOcr] = useState(true);
+  const [progress, setProgress] = useState('');
   const [error, setError] = useState<ApiError | string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -62,10 +63,10 @@ export function PdfReaderView({
     if (file.size > MAX_PDF_BYTES) {
       setError(
         new ApiError({
-          message: `This file (${formatBytes(file.size)}) exceeds the 10 MB PDF limit.`,
+          message: `This file (${formatBytes(file.size)}) exceeds the 100 MB PDF limit.`,
           status: 413,
           kind: 'payload',
-          actionHint: 'Select an unencrypted PDF under 10 MB and up to 200 pages.',
+          actionHint: 'Select an unencrypted PDF under 100 MB and up to 500 pages.',
         }),
       );
       return;
@@ -73,8 +74,8 @@ export function PdfReaderView({
 
     setIsLoading(true);
     try {
-      const buffer = await file.arrayBuffer();
-      const extracted = await extractPdfPages(buffer, { ocr: useOcr });
+      setProgress('Uploading PDF locally');
+      const extracted = await extractPdfPages(file, { ocr: useOcr, onProgress: setProgress });
       onPagesLoaded(extracted, file.name, file.size);
       setSearchQuery('');
       setPageFilter('all');
@@ -207,7 +208,7 @@ export function PdfReaderView({
                     Course PDF Reader
                   </h1>
                   <p className="text-xs text-slate-meta">
-                    Unencrypted PDF · Max 10 MB · Up to 200 pages · Optional local Windows OCR
+                    Unencrypted PDF · Max 100 MB · Up to 500 pages · Automatic local Windows OCR
                   </p>
                   <label className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] text-navy-muted cursor-pointer">
                     <input
@@ -216,7 +217,7 @@ export function PdfReaderView({
                       onChange={(e) => setUseOcr(e.target.checked)}
                       className="accent-teal"
                     />
-                    <span>Run local OCR on blank pages (`ocr=true`, may take up to 90s)</span>
+                    <span>Use local OCR for pages without selectable text</span>
                   </label>
                 </div>
               </div>
@@ -261,10 +262,9 @@ export function PdfReaderView({
             </div>
           </div>
 
-          {isLoading && useOcr && (
-            <p className="rounded-xl border border-teal-border bg-teal-soft/50 px-4 py-2.5 text-xs text-navy">
-              Running local Windows OCR on pages without selectable text (up to 90s timeout).
-              Equation layout and handwriting may not be preserved.
+          {isLoading && (
+            <p role="status" className="rounded-xl border border-teal-border bg-teal-soft/50 px-4 py-2.5 text-xs text-navy">
+              {progress}... Check scanned equations and handwriting against the original.
             </p>
           )}
           {error && <ErrorAlert error={error} onDismiss={() => setError(null)} />}
@@ -329,8 +329,8 @@ export function PdfReaderView({
                   <p className="leading-relaxed">
                     <strong>OCR Warning:</strong> {emptyPages.length} page
                     {emptyPages.length === 1 ? '' : 's'} (
-                    {emptyPages.map((p) => `p.${p.page}`).join(', ')}) contained no selectable text.
-                    Scanned or image-only PDFs require OCR, which is not supported yet.
+                    {emptyPages.map((p) => `p.${p.page}`).join(', ')}) returned no readable text.
+                    Blank pages keep their page numbers. For scans, check local OCR and try the original PDF.
                   </p>
                 </div>
               )}
@@ -358,7 +358,7 @@ export function PdfReaderView({
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="inline-flex items-center gap-1.5 rounded-md bg-navy px-2.5 py-0.5 font-mono text-xs font-semibold text-canvas tabular-nums">
-                            Page {page.page}
+                            Page {page.page}{page.ocr ? " (local OCR)" : ""}
                           </span>
                           <div className="flex items-center gap-2 text-[11px]">
                             {searchQuery.trim() && matchCount > 0 && (
@@ -369,7 +369,7 @@ export function PdfReaderView({
                             {empty ? (
                               <span className="inline-flex items-center gap-1 rounded-full border border-amber-border bg-amber-soft px-2 py-0.5 font-medium text-amber-text">
                                 <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-                                Empty page · OCR needed
+                                No readable text
                               </span>
                             ) : (
                               <span className="font-mono text-slate-meta tabular-nums">
@@ -379,6 +379,7 @@ export function PdfReaderView({
                           </div>
                         </div>
 
+                        {page.warning && <p className="text-xs text-amber-text">{page.warning}</p>}
                         {empty ? (
                           <p className="text-xs italic text-amber-text leading-relaxed">
                             No selectable text was returned for page {page.page}. If this page has

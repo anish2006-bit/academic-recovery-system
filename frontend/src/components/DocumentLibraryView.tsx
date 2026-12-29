@@ -94,7 +94,8 @@ export function DocumentLibraryView({
   const [yearRaw, setYearRaw] = useState('');
   const [chunkSizeRaw, setChunkSizeRaw] = useState('200');
   const [overlapRaw, setOverlapRaw] = useState('30');
-  const [useOcr, setUseOcr] = useState(false);
+  const [useOcr, setUseOcr] = useState(true);
+  const [progress, setProgress] = useState('');
   const [isUploading, setIsUploading] = useState(false);
   const [uploadNotice, setUploadNotice] = useState<DocumentView | null>(null);
   const [uploadError, setUploadError] = useState<ApiError | string | null>(null);
@@ -144,10 +145,10 @@ export function DocumentLibraryView({
     if (selectedFile.size > MAX_PDF_BYTES) {
       setUploadError(
         new ApiError({
-          message: `Selected file (${formatBytes(selectedFile.size)}) exceeds the 10 MB limit.`,
+          message: `Selected file (${formatBytes(selectedFile.size)}) exceeds the 100 MB limit.`,
           status: 413,
           kind: 'payload',
-          actionHint: 'Use an unencrypted PDF of 10 MB or less and up to 200 pages.',
+          actionHint: 'Use an unencrypted PDF of 100 MB or less and up to 500 pages.',
         }),
       );
       return;
@@ -177,8 +178,9 @@ export function DocumentLibraryView({
     setUploadError(null);
     setUploadNotice(null);
     try {
-      const buffer = await selectedFile.arrayBuffer();
-      const doc = await uploadCourseDocument(course.id, buffer, {
+      setProgress('Uploading PDF locally');
+      const doc = await uploadCourseDocument(course.id, selectedFile, {
+        onProgress: setProgress,
         source: trimmedSource,
         kind,
         year: parsedYear,
@@ -390,7 +392,7 @@ export function DocumentLibraryView({
                 <p className="text-[11px] text-slate-meta truncate">
                   {selectedFile
                     ? `${selectedFile.name} (${formatBytes(selectedFile.size)})`
-                    : 'Unencrypted, selectable text · max 10 MB, 200 pages'}
+                    : 'Digital or scanned PDF · max 100 MB, 500 pages'}
                 </p>
               </div>
 
@@ -482,15 +484,15 @@ export function DocumentLibraryView({
                     className="mt-0.5 accent-teal"
                   />
                   <span>
-                    Run local Windows OCR on blank pages (<span className="font-mono">ocr=true</span>
-                    ). Applies only to newly ingested documents; equation layout may be lost.
+                    Automatically run local Windows OCR where text is unavailable.
+                    Re-upload to retry unindexed pages. Check equations against the source.
                   </span>
                 </label>
               </div>
 
-              {isUploading && useOcr && (
-                <p className="rounded-lg border border-teal-border bg-teal-soft/50 px-3 py-2 text-[11px] text-navy">
-                  Processing local Windows OCR (up to 90s timeout)…
+              {isUploading && (
+                <p role="status" className="rounded-lg border border-teal-border bg-teal-soft/50 px-3 py-2 text-[11px] text-navy">
+                  {progress}... Large scans may take several minutes.
                 </p>
               )}
 
@@ -512,11 +514,17 @@ export function DocumentLibraryView({
                           ? `Duplicate PDF (duplicate=true) — reused record #${uploadNotice.id} (${uploadNotice.source})`
                           : `Uploaded "${uploadNotice.source}" as record #${uploadNotice.id}`}
                       </p>
+                      {uploadNotice.warnings?.map((warning) => (
+                        <p role="alert" key={warning}>{warning}</p>
+                      ))}
                       <p className="font-mono text-[11px]">
+                        {uploadNotice.ocr_pages?.length
+                          ? 'Local OCR recovered text on ' + uploadNotice.ocr_pages.length + ' pages. '
+                          : ''}
                         {uploadNotice.pages} pages · {uploadNotice.chunks} chunks ·{' '}
                         {KIND_LABELS[uploadNotice.kind]}
                         {uploadNotice.empty_pages.length > 0
-                          ? ` · Empty pages: ${uploadNotice.empty_pages.join(', ')}`
+                          ? ` · No text indexed on pages: ${uploadNotice.empty_pages.join(', ')}`
                           : ''}
                       </p>
                     </div>
@@ -794,7 +802,7 @@ export function DocumentLibraryView({
                                   {doc.empty_pages.length > 0 && (
                                     <span className="inline-flex items-center gap-1 font-sans text-amber-text">
                                       <AlertTriangle className="h-3 w-3" />
-                                      Empty pages: {doc.empty_pages.join(', ')}
+                                      No text indexed on pages: {doc.empty_pages.join(', ')}
                                     </span>
                                   )}
                                 </div>
