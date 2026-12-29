@@ -60,7 +60,7 @@ export function AlgorithmInfoView({ aiStatus }: AlgorithmInfoViewProps) {
       <div className="space-y-5 lg:col-span-7">
         <section className="rounded-2xl border border-border-subtle bg-surface p-6 shadow-[var(--shadow-card)] space-y-5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-soft text-teal-dark">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-soft text-teal-dark">
               <Calculator className="h-5 w-5" aria-hidden="true" />
             </div>
             <h1 className="font-editorial text-2xl font-semibold text-navy">
@@ -141,7 +141,7 @@ export function AlgorithmInfoView({ aiStatus }: AlgorithmInfoViewProps) {
 
         <section className="rounded-2xl border border-border-subtle bg-surface p-6 shadow-[var(--shadow-card)] space-y-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-soft text-teal-dark">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-soft text-teal-dark">
               <Bell className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
