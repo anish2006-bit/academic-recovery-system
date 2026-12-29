@@ -193,7 +193,9 @@ async function parseErrorResponse(
       message: detail,
       status: 401,
       kind: 'unauthorized',
-      actionHint: 'Sign in with your account credentials to continue.',
+      actionHint: detail === 'Invalid credentials'
+        ? 'Check the exact username, including any trailing punctuation. Passwords are case-sensitive.'
+        : 'Sign in with your account credentials to continue.',
       rawBody: body,
     });
   }
@@ -466,6 +468,14 @@ export async function loginAccount(
       body: JSON.stringify(credentials),
       signal,
     },
+    { auth: false },
+  );
+}
+
+export async function restoreAccount(): Promise<AuthAccess | null> {
+  return fetchJson<AuthAccess | null>(
+    '/api/auth/restore',
+    { method: 'POST', headers: { 'X-Recovery-Restore': '1' }, cache: 'no-store' },
     { auth: false },
   );
 }

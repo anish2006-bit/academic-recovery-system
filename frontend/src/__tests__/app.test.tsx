@@ -14,6 +14,7 @@ describe('App authentication and baseline smoke tests', () => {
     const user = userEvent.setup();
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/auth/restore')) return new Response('null');
       if (url.endsWith('/api/health')) {
         return new Response(JSON.stringify({ status: 'ok' }), {
           status: 200,
@@ -58,6 +59,7 @@ describe('App authentication and baseline smoke tests', () => {
     const user = userEvent.setup();
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/auth/restore')) return new Response('null');
       if (url.endsWith('/api/health')) {
         return new Response(JSON.stringify({ status: 'ok' }), {
           status: 200,
@@ -101,13 +103,18 @@ describe('App authentication and baseline smoke tests', () => {
 
     render(<App />);
 
-    await user.type(screen.getByLabelText(/Username/i), 'student01');
+    await user.type(await screen.findByLabelText(/Username/i), 'student01');
     await user.type(screen.getByLabelText(/Passphrase/i), 'correct horse battery staple');
     const submitBtn = screen
       .getAllByRole('button', { name: /^Sign In$/i })
       .find((btn) => btn.getAttribute('type') === 'submit');
     expect(submitBtn).toBeDefined();
+    const remember = screen.getByRole('checkbox', { name: /remember me/i });
+    expect(remember).not.toBeChecked();
+    await user.click(remember);
     await user.click(submitBtn!);
+    const login = vi.mocked(fetch).mock.calls.find(([url]) => url === '/api/auth/login');
+    expect(JSON.parse(String(login?.[1]?.body)).remember_me).toBe(true);
 
     await waitFor(() => {
       expect(screen.getByText(/Create or Select a Course to Begin/i)).toBeInTheDocument();
@@ -118,6 +125,23 @@ describe('App authentication and baseline smoke tests', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Sign In to Your Workspace/i })).toBeInTheDocument();
     });
+  });
+
+  it('restores a remembered session with the cookie endpoint before showing the workspace', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (url === '/api/auth/restore') return Response.json({
+        username: 'remembered', access_token: 'x'.repeat(43),
+        token_type: 'bearer', expires_at: Math.floor(Date.now() / 1000) + 3600,
+      });
+      if (url === '/api/health') return Response.json({status: 'ok'});
+      return Response.json([]);
+    });
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText(/Log out/i)).toBeInTheDocument());
+    const restores = fetchMock.mock.calls.filter(([url]) => url === '/api/auth/restore');
+    expect(restores).toHaveLength(1);
+    expect(new Headers(restores[0][1]?.headers).get('X-Recovery-Restore')).toBe('1');
+    expect(screen.queryByLabelText('Passphrase')).toBeNull();
   });
 
   it('shows honest offline status when backend is unreachable', async () => {

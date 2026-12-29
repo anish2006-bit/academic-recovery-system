@@ -35,6 +35,7 @@ import {
   listSavedPlans,
   listStudents,
   logoutAccount,
+  restoreAccount,
   patchCourse,
   requestStudyPlan,
   setAuthToken,
@@ -92,6 +93,7 @@ export default function App() {
   const [aiStatus, setAiStatus] = useState<AiAvailability | null>(null);
 
   // In-memory account session (token is never stored in localStorage/sessionStorage/URLs)
+  const [restoring, setRestoring] = useState(true);
   const [accountUsername, setAccountUsername] = useState<string | null>(null);
   const [sessionExpiresAt, setSessionExpiresAt] = useState<number | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
@@ -179,11 +181,11 @@ export default function App() {
     if (!sessionExpiresAt) return;
     const msRemaining = sessionExpiresAt * 1000 - Date.now();
     if (msRemaining <= 0) {
-      clearAccountState('Your 8-hour session has expired. Please sign in again.');
+      clearAccountState('Session expired. Refresh to restore a remembered session or sign in again.');
       return;
     }
     const timer = window.setTimeout(() => {
-      clearAccountState('Your 8-hour session has expired. Please sign in again.');
+      clearAccountState('Session expired. Refresh to restore a remembered session or sign in again.');
     }, Math.min(msRemaining, 2_147_483_647));
     return () => window.clearTimeout(timer);
   }, [sessionExpiresAt, clearAccountState]);
@@ -249,13 +251,25 @@ export default function App() {
     [loadAccountOverview],
   );
 
+  const restoreStarted = useRef(false);
+  useEffect(() => {
+    if (restoreStarted.current) return;
+    restoreStarted.current = true;
+    void restoreAccount()
+      .then((access) => {
+        if (access) handleAuthenticated(access);
+      })
+      .catch(() => setAuthNotice('Could not restore a previous session. Sign in or retry after reconnecting.'))
+      .finally(() => setRestoring(false));
+  }, [handleAuthenticated]);
+
   const handleLogout = async () => {
     try {
       await logoutAccount();
+      clearAccountState('You have signed out and your session was revoked.');
     } catch {
-      // Clear local session regardless of network/401 error
+      clearAccountState('Local session cleared. Revocation was not confirmed. Clear site cookies before leaving this device.');
     }
-    clearAccountState('You have signed out and your session was revoked.');
     setActiveTab('dashboard');
   };
 
@@ -673,7 +687,9 @@ export default function App() {
           />
         )}
 
-        {requiresAuth ? (
+        {requiresAuth && restoring ? (
+          <p role="status" className="text-sm text-slate-meta">Checking for a remembered session...</p>
+        ) : requiresAuth ? (
           <AuthPanel
             notice={authNotice}
             onAuthenticated={handleAuthenticated}

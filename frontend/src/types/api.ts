@@ -50,6 +50,7 @@ export interface FastApiValidationErrorItem {
 // --- Authentication ---
 
 export interface AuthCredentials {
+  remember_me?: boolean;
   username: string;
   password: string;
 }

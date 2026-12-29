@@ -22,6 +22,7 @@ export function AuthPanel({
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<ApiError | string | null>(null);
 
@@ -42,8 +43,8 @@ export function AuthPanel({
     try {
       const access =
         mode === 'register'
-          ? await registerAccount({ username: cleanUser, password })
-          : await loginAccount({ username: cleanUser, password });
+          ? await registerAccount({ username: cleanUser, password, remember_me: rememberMe })
+          : await loginAccount({ username: cleanUser, password, remember_me: rememberMe });
       setPassword('');
       onAuthenticated(access);
     } catch (err) {
@@ -64,8 +65,7 @@ export function AuthPanel({
             {mode === 'login' ? 'Sign In to Your Workspace' : 'Create Local Account'}
           </h1>
           <p className="text-xs text-slate-meta leading-relaxed">
-            Course records, documents, diagnostics, and plans are isolated per account using a
-            short-lived in-memory bearer session (8 hours).
+            Sign in to access your private courses, documents and plans. Sessions last up to 8 hours.
           </p>
         </div>
 
@@ -125,7 +125,7 @@ export function AuthPanel({
               className="w-full rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-sm text-navy focus:border-teal focus:bg-surface"
             />
             <p className="mt-1 text-[10px] text-slate-meta">
-              3–64 characters: letters, digits, dots, underscores, or hyphens (case-insensitive).
+              3–64 characters: letters, digits, dots, underscores, or hyphens (case-insensitive). Punctuation counts, including a final dot.
             </p>
           </div>
 
@@ -146,9 +146,29 @@ export function AuthPanel({
               className="w-full rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-sm text-navy focus:border-teal focus:bg-surface"
             />
             <p className="mt-1 text-[10px] text-slate-meta">
-              15–256 characters. Stored hashed with PBKDF2-HMAC-SHA256; token stays in memory only.
+              15–256 characters. Passwords are case-sensitive.
             </p>
           </div>
+
+          {mode === 'register' && /[._-]$/.test(username.trim()) && (
+            <p role="status" className="text-xs text-amber-text">
+              Your username ends in punctuation. Include it every time you sign in.
+            </p>
+          )}
+          <label className="flex items-start gap-2 text-xs text-navy-muted">
+            <input
+              type="checkbox"
+              checked={rememberMe}
+              onChange={(event) => setRememberMe(event.target.checked)}
+              className="accent-teal"
+            />
+            <span>
+              Remember me on this device for up to 14 days
+              <span className="block mt-1 text-slate-meta">
+                Use only on a private device. Sign out to revoke access.
+              </span>
+            </span>
+          </label>
 
           <button
             type="submit"
