@@ -1,110 +1,70 @@
 # Academic Recovery
 
-Academic Recovery is a local-first study planning and academic support application. It combines a FastAPI backend, a React and TypeScript frontend, SQLite persistence, prerequisite graphs, document retrieval, mastery estimates, schedule optimization, and optional local or cloud-assisted features.
+**[Open the full-stack demo](https://academic-recovery-anish.onrender.com)** · **[Open the study planner](https://academic-recovery-anish.endlessmoth256.chatgpt.site)** · [Local setup](#local-setup) · [Algorithms](docs/algorithms.md) · [Evaluation](docs/evaluation.md)
 
-## Repository layout
+You have three hours before an exam, six topics left and a missing prerequisite. Then you lose another half hour. What should you study next, and what can you leave for later?
 
-- `backend/`: FastAPI application and Python services.
-- `frontend/`: React 19, TypeScript, Vite, Tailwind CSS, and Vitest application.
-- `experiments/`: reproducible synthetic benchmarks and result artifacts.
-- `docs/`: architecture, installation, algorithm, evaluation, and API documentation.
-- `openapi.json`: generated API contract for the current backend.
-- `recovery.sqlite3`: local SQLite database created at runtime and excluded from Git.
+Academic Recovery builds a study plan around those decisions. Enter the time you have, how much each topic matters and how well you know it. The planner shows the next 15-minute block, why it was chosen and which topics still need work.
 
-## Current status
+## Why build this when I can ask ChatGPT or Gemini?
 
-| Area | Status |
-|---|---|
-| Stateless study planner | Completed |
-| Windows PDF text extraction | Completed |
-| Optional Windows OCR | Optional on Windows. Check equations visually |
-| Account registration and bearer login | Completed for the local application |
-| Course, document, graph, plan, and mastery persistence | Completed |
-| Equal, priority, marginal, and DP allocation | Completed; experimental |
-| Exact and CP-SAT scheduling | Implemented with limits |
-| Adaptive recovery from missed sessions | Implemented |
-| BKT and Beta mastery estimates | Implemented; BKT not independently calibrated |
-| BM25 and optional local dense/hybrid retrieval | Completed or optional |
-| Multiple-choice diagnostics | Completed |
-| Lecture transcripts and YouTube transcript ingestion | Implemented; live caption access requires authorization |
-| Audio and video transcription | Optional Faster-Whisper with preinstalled local weights |
-| Revision notes and formula sheets | TeX downloads. PDF requires enabled offline Tectonic and cached assets |
-| Calendar | ICS snapshots and versioned agendas. Re-export after recovery |
-| Local n8n reminder workflows | Inactive local report templates. Notifications require a delivery node |
-| Public AI tutoring | Gemini for manually supplied public exercises with per-request consent |
-| Private local Ollama or local retrieval generation | Optional and environment-dependent |
-| Equation-to-LaTeX recognition | Unavailable |
-| Free-response grading and outcome calibration | No validated automatic free-response grading or outcome calibration |
-| Production identity, MFA, and administrative roles | Planned |
+A chat assistant can explain a concept or suggest a timetable. The challenge is keeping that timetable useful as preparation changes. The planner applies the same rules each time, so I can change one input and see exactly how the schedule changes.
 
-## Measured results
+- **Compared with a calendar**, it checks prerequisites before assigning time. In the sample course, you can see which topics have to wait for earlier material.
+- **Compared with a PDF chat tool**, the full app connects course documents, practice questions and mastery estimates to a study plan. You can review a topic, take a short quiz and plan again.
+- **When you fall behind**, the app keeps the previous plan beside the revised one. You can see what moved and what no longer fits without rewriting a prompt.
 
-The [scheduler simulation](experiments/results/study.json) ran equal, priority
-and marginal allocation on the same 320 synthetic scenarios. The 960 initial
-schedules had zero recorded constraint violations. This measures feasibility.
-It does not establish global optimality or improved student outcomes.
+The scheduler runs without a language model. The full local app can search your notes without sending them to a cloud provider.
 
-In the [12-query retrieval sample](experiments/results/retrieval.json),
-Recall@3 was 0.750 for BM25, 1.000 for dense MiniLM and 0.833 for hybrid.
-[Windows OCR](experiments/results/ocr_academic.json) matched three of six
-synthetic strings exactly. All three mathematical samples contained errors.
+## Try it in a minute
 
-## Quick start on Windows
+In the full-stack demo, choose **Baseline /api/plan Demo**. No sign-in is needed for this example.
 
-For a new checkout follow [installation](docs/installation.md) first.
-With the advanced environment (tested on Python 3.13.5) and frontend
-dependencies installed, run from the repository root in PowerShell.
+1. Open the planner with the sample Classical Mechanics course. The initial 185 minutes fit 12 study blocks with 5 minutes left over.
+2. Choose **Missed Time?** and keep the default 30 minutes. Replan to compare the original schedule with the 10 blocks that still fit.
+3. Edit a topic’s weight, mastery or prerequisites and choose **Replan Now** to see what changes.
+
+The standalone planner runs in your browser. It uses the React planner components and a browser implementation of the [Python scheduling algorithm](backend/planner.py). Refreshing resets the example. The Render demo runs React and FastAPI together. Try it with a temporary account and sample files only. It may take a minute to wake up. Accounts and data can disappear when the service sleeps or restarts. Cloud AI is disabled. Use the local setup for ongoing coursework and optional models.
+
+## How the planner works
+
+The baseline planner picks one 15-minute block at a time. A topic becomes eligible when its prerequisites are ready. A mastery estimate of at least 80% or a completed time allocation marks a topic as ready. Among eligible topics, the planner favors high weight and low mastery, with diminishing returns for time already allocated.
+
+The full application pairs React and TypeScript with FastAPI and SQLite. It supports course documents, prerequisite graphs, multiple-choice diagnostics, mastery tracking, schedule revisions and calendar exports. See the [architecture](docs/architecture.md) for how the services fit together.
+
+## Benchmarks
+
+| Experiment | Result | Scope |
+| --- | --- | --- |
+| [Scheduling](experiments/results/study.json) | 0 recorded constraint violations in 960 initial schedules | Equal, priority and marginal allocation on 320 synthetic scenarios |
+| [Retrieval](experiments/results/retrieval.json) | Recall@3 of 0.750 for BM25, 1.000 for MiniLM and 0.833 for hybrid | 12 sample queries |
+| [Windows OCR](experiments/results/ocr_academic.json) | 3 of 6 synthetic strings matched exactly | All three mathematical samples contained errors |
+
+The scheduling experiment measures feasibility. It cannot establish optimality or learning gains. The retrieval sample is too small to rank models generally. Check mathematical expressions against the original page.
+
+## Local setup
+
+Follow the [Windows installation guide](docs/installation.md) first. With the advanced environment and frontend dependencies installed, run these commands from the repository root in PowerShell.
 
 ```powershell
 .\start-advanced.cmd --check
 .\start-advanced.cmd
 ```
 
-Open http://127.0.0.1:5173. Vite proxies API requests to 127.0.0.1:8002.
-The launcher reuses compatible running services. It does not reinstall
-dependencies or reload settings in an existing process. The separate
-`start.cmd` bootstraps the baseline API on port 8000 for backend-only work.
+Open `http://127.0.0.1:5173` on the computer running the app. Vite forwards API calls to port 8002. Restart existing services after changing environment variables. For backend-only work, `start.cmd` runs the baseline API on port 8000.
 
-## Public Gemini exercises
+Cloud generation is off by default. Keep credentials in the backend. Only enter public material in the optional Gemini exercise form, which requires per-request consent. Course tutoring uses local evidence. See [provider setup](backend/PROVIDER_SETUP.md).
 
-Cloud generation defaults to off. Keep the key exclusively in the backend.
-For a confirmed free-tier project with billing disabled, follow
-[provider setup](backend/PROVIDER_SETUP.md) and restart the API on port 8002.
-Existing process variables take precedence over `backend/.env`. Missing
-provider, model, key or either opt-in flag can produce `unavailable`.
+## Limits and optional features
 
-Only the public exercise form can send the entered question and passage
-to Gemini after consent. Never enter private material there. Course tutoring
-uses local evidence and cannot fall back to Gemini.
+- Mastery scores are estimates. The app has no validated automatic grading for written answers.
+- Windows OCR can misread equations. Check formulas against the source PDF.
+- Local speech transcription, dense retrieval and Ollama need separate model files. PDF exports need Tectonic and cached assets.
+- Calendar exports are snapshots. Export again after replanning. The n8n templates need a delivery step for notifications.
 
-## API overview
+## Development
 
-- `POST /api/plan`: stateless greedy 15-minute study plan.
-- `POST /api/pages`: stateless PDF text extraction.
-- `/api/auth/*`: registration, login, identity, and logout.
-- `/api/courses/*`: course ownership, documents, graphs, diagnostics, mastery,
-  planning, lectures and revision exports.
-- `/api/plans/*` covers recovery, revisions, agendas and ICS downloads.
-- `/api/ai/*`: public exercises, provider status and mathematical solving.
-
-The generated contract is in [openapi.json](openapi.json). Usage examples and
-authentication requirements are in [docs/api-guide.md](docs/api-guide.md).
-
-## Technology stack
-
-- Python and FastAPI
-- Pydantic 2 and SQLAlchemy 2
-- SQLite
-- NetworkX
-- pypdf and optional Windows OCR
-- BM25-style local retrieval
-- Optional ONNX MiniLM, sentence-transformers, and reranking
-- Optional OR-Tools CP-SAT
-- Optional LangGraph
-- React 19 and TypeScript
-- Vite and Tailwind CSS
-- Vitest and React Testing Library
-- n8n as optional local workflow integration
+The FastAPI service lives in [backend](backend/), the React interface in [frontend](frontend/) and reproducible benchmarks in [experiments](experiments/). See the [API guide](docs/api-guide.md) and [OpenAPI contract](openapi.json) for endpoints and authentication.
 
 ## Testing
 
@@ -128,9 +88,6 @@ npm.cmd run typecheck
 npm.cmd test
 npm.cmd run build
 ```
-
-Do not run these commands if they would conflict with an active server or modify
-an environment being used by another developer.
 
 ## Documentation
 
