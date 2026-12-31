@@ -24,7 +24,15 @@ In the full-stack demo, choose **Baseline /api/plan Demo**. No sign-in is needed
 2. Choose **Missed Time?** and keep the default 30 minutes. Replan to compare the original schedule with the 10 blocks that still fit.
 3. Edit a topic’s weight, mastery or prerequisites and choose **Replan Now** to see what changes.
 
-The standalone planner runs in your browser. It uses the React planner components and a browser implementation of the [Python scheduling algorithm](backend/planner.py). Refreshing resets the example. The Render demo runs React and FastAPI together. Try it with a temporary account and sample files only. It may take a minute to wake up. Accounts and data can disappear when the service sleeps or restarts. Cloud AI is disabled. Use the local setup for ongoing coursework and optional models.
+## Which version should I use?
+
+| Version | Best suited for | What to expect |
+| --- | --- | --- |
+| [Study Planner](https://academic-recovery-anish.endlessmoth256.chatgpt.site) | Exploring scheduling and topic prioritization | Runs in the browser and resets on refresh |
+| [Full-stack Demo](https://academic-recovery-anish.onrender.com) | Exploring the complete application workflow | Temporary accounts and sample files only. Data may disappear after restart |
+| [Local Setup](#local-setup) | Personal coursework and optional AI models | Local storage and configurable model providers |
+
+The standalone planner uses React and a browser implementation of the [Python scheduling algorithm](backend/planner.py). The hosted application runs React and FastAPI together. Cloud AI is disabled in the hosted demo, which may take a minute to wake up.
 
 ## How the planner works
 
